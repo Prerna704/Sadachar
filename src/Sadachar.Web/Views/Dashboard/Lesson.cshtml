@@ -1,0 +1,37 @@
+@model Sadachar.Web.ViewModels.LessonDetailsViewModel
+@{
+    Layout = "/Views/Shared/_DashboardLayout.cshtml";
+    ViewData["Title"] = "Lesson";
+    ViewData["DashboardRole"] = "Student";
+}
+
+<section class="dashboard-card dashboard-section dashboard-lesson-page" aria-labelledby="lesson-title">
+    <a class="dashboard-text-link" href="/Dashboard#lessons">← Back to my courses</a>
+    <span class="dashboard-eyebrow">@Model.CourseTitle</span>
+    <h2 id="lesson-title">@Model.Title</h2>
+    <p class="dashboard-muted">@Model.DurationMinutes minutes</p>
+    @if (!string.IsNullOrWhiteSpace(Model.VideoUrl))
+    {
+        <video class="dashboard-video" controls preload="metadata" aria-label="Lesson video: @Model.Title">
+            <source src="@Model.VideoUrl" />
+            <a href="@Model.VideoUrl" target="_blank" rel="noopener noreferrer">Open the lesson video</a>
+        </video>
+        <p class="dashboard-muted">If the video does not play, use the open-video link below or contact support.</p>
+        <a href="@Model.VideoUrl" target="_blank" rel="noopener noreferrer">Open video in a new tab</a>
+    }
+    <div class="dashboard-lesson-content">@Model.Content</div>
+    @if (!string.IsNullOrWhiteSpace(Model.TranscriptUrl))
+    {
+        <p><a class="dashboard-text-link" href="@Model.TranscriptUrl" target="_blank" rel="noopener noreferrer">Open lesson transcript <span aria-hidden="true">↗</span></a></p>
+    }
+    @if (Model.IsCompleted)
+    {
+        <p class="dashboard-complete-message" role="status">This lesson is recorded as complete.</p>
+    }
+    else
+    {
+        <form asp-action="MarkLessonCompleted" asp-route-lessonId="@Model.Id" method="post">
+            <button type="submit" class="dashboard-primary-button">Mark lesson complete</button>
+        </form>
+    }
+</section>

@@ -55,6 +55,19 @@ public class ResourceCategory
     public bool IsActive { get; set; } = true;
 }
 
+public static class LearningResourceCategoryNames
+{
+    public static readonly string[] Library =
+    [
+        "PDF Notes",
+        "E-books",
+        "Video Tutorials",
+        "NPTEL Resources",
+        "External Learning Links",
+        "Study Materials"
+    ];
+}
+
 public class Enrollment
 {
     public Guid Id { get; set; } = Guid.NewGuid();

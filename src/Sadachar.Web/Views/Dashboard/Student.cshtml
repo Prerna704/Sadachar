@@ -1,0 +1,367 @@
+@model Sadachar.Web.ViewModels.StudentDashboardViewModel
+@{
+    Layout = "/Views/Shared/_DashboardLayout.cshtml";
+    ViewData["Title"] = "Student dashboard";
+    ViewData["DashboardRole"] = "Student";
+    ViewData["DashboardName"] = Model.FullName;
+
+    var nextLesson = Model.Courses
+        .SelectMany(course => course.Lessons
+            .Where(lesson => !lesson.IsCompleted)
+            .Select(lesson => new { Course = course, Lesson = lesson }))
+        .OrderByDescending(item => item.Course.CompletedLessons > 0)
+        .FirstOrDefault();
+    var continueHref = nextLesson is null ? "/#screen-resources" : $"/Dashboard/Lesson/{nextLesson.Lesson.Id}";
+    var continueLabel = nextLesson is null ? "Explore courses" : "Continue learning";
+    var completedCourses = Model.Courses
+        .Where(course => course.LessonCount > 0 && course.CompletedLessons == course.LessonCount)
+        .ToList();
+    var weeklyMaximumSeconds = Model.WeeklyActivity.Count == 0
+        ? 0
+        : Model.WeeklyActivity.Max(day => day.ActivitySeconds);
+    var weeklyTotalSeconds = Model.WeeklyActivity.Sum(day => day.ActivitySeconds);
+}
+
+<section class="dashboard-welcome" aria-labelledby="student-welcome-heading">
+    <div>
+        <span class="dashboard-eyebrow">YOUR LEARNING JOURNEY</span>
+        <h2 id="student-welcome-heading">Welcome back, @Model.FullName</h2>
+        <p>Pick up where you left off, explore accessible resources, and celebrate your progress.</p>
+        <a class="dashboard-primary-button" href="@continueHref">@continueLabel <span aria-hidden="true">→</span></a>
+    </div>
+    <div class="dashboard-welcome-art" aria-hidden="true"><span>Learn</span><span>Grow</span><span>Thrive</span></div>
+</section>
+
+<section class="dashboard-metrics" aria-label="Your learning at a glance">
+    <article class="dashboard-metric">
+        <span class="dashboard-metric-icon" aria-hidden="true"><svg><use href="#dashboard-icon-book-open"></use></svg></span>
+        <div><strong>@Model.EnrolledCourseCount</strong><span>Enrolled courses</span></div>
+    </article>
+    <article class="dashboard-metric">
+        <span class="dashboard-metric-icon" aria-hidden="true"><svg><use href="#dashboard-icon-award"></use></svg></span>
+        <div><strong>@Model.CompletedCourseCount</strong><span>Courses completed</span></div>
+    </article>
+    <article class="dashboard-metric">
+        <span class="dashboard-metric-icon" aria-hidden="true"><svg><use href="#dashboard-icon-chart-no-axes-column-increasing"></use></svg></span>
+        <div><strong>@Model.InProgressCourseCount</strong><span>Courses in progress</span></div>
+    </article>
+    <article class="dashboard-metric">
+        <span class="dashboard-metric-icon" aria-hidden="true"><svg><use href="#dashboard-icon-calendar-days"></use></svg></span>
+        <div><strong>@Model.LearningHours.ToString("0.#")</strong><span>Total learning hours</span></div>
+    </article>
+</section>
+
+<section id="progress" class="dashboard-card dashboard-overall-progress" aria-labelledby="overall-progress-heading">
+    <div class="dashboard-section-heading">
+        <div><span class="dashboard-eyebrow">YOUR COURSEWORK</span><h2 id="overall-progress-heading">Overall learning progress</h2></div>
+        <strong class="dashboard-overall-percent">@Model.OverallProgress%</strong>
+    </div>
+    <div class="dashboard-progress" role="progressbar" aria-label="Overall lesson completion" aria-valuemin="0" aria-valuemax="100" aria-valuenow="@Model.OverallProgress">
+        <span style="width: @Model.OverallProgress%"></span>
+    </div>
+    <p class="dashboard-muted">@Model.Courses.Sum(course => course.CompletedLessons) of @Model.Courses.Sum(course => course.LessonCount) enrolled-course lessons completed</p>
+</section>
+
+<div class="dashboard-two-column dashboard-work-grid">
+    <section id="assignments" class="dashboard-card dashboard-section" aria-labelledby="pending-assignments-heading">
+        <div class="dashboard-section-heading">
+            <div><span class="dashboard-eyebrow">WHAT'S NEXT</span><h2 id="pending-assignments-heading">Pending assignments</h2></div>
+            <span class="dashboard-status-pill">@Model.PendingAssignmentCount pending</span>
+        </div>
+        @if (Model.PendingAssignments.Count == 0)
+        {
+            <div class="dashboard-empty-state"><h3>You're all caught up</h3><p>No upcoming assignments are due for your enrolled courses.</p></div>
+        }
+        else
+        {
+            <ul class="dashboard-work-list">
+                @foreach (var assignment in Model.PendingAssignments)
+                {
+                    <li>
+                        <div><strong>@assignment.Title</strong><small>@assignment.CourseTitle</small></div>
+                        <time datetime="@assignment.DueAtUtc.ToString("O")">Due @assignment.DueAtUtc.ToLocalTime().ToString("MMM d, h:mm tt")</time>
+                    </li>
+                }
+            </ul>
+            @if (Model.PendingAssignmentCount > Model.PendingAssignments.Count)
+            {
+                <p class="dashboard-muted dashboard-list-note">Showing the next @Model.PendingAssignments.Count of @Model.PendingAssignmentCount pending assignments.</p>
+            }
+        }
+    </section>
+
+    <section id="assessments" class="dashboard-card dashboard-section" aria-labelledby="upcoming-assessments-heading">
+        <div class="dashboard-section-heading">
+            <div><span class="dashboard-eyebrow">PLAN AHEAD</span><h2 id="upcoming-assessments-heading">Upcoming assessments</h2></div>
+            <span class="dashboard-status-pill">@Model.UpcomingAssessmentCount scheduled</span>
+        </div>
+        @if (Model.UpcomingAssessments.Count == 0)
+        {
+            <div class="dashboard-empty-state"><h3>No assessments scheduled</h3><p>Upcoming quizzes and examinations published for you will appear here.</p></div>
+        }
+        else
+        {
+            <ul class="dashboard-work-list">
+                @foreach (var assessment in Model.UpcomingAssessments)
+                {
+                    <li>
+                        <div>
+                            <span class="dashboard-assessment-type">@assessment.Type</span>
+                            <strong>@assessment.Title</strong>
+                            @if (!string.IsNullOrWhiteSpace(assessment.CourseTitle))
+                            {
+                                <small>@assessment.CourseTitle</small>
+                            }
+                            @if (!string.IsNullOrWhiteSpace(assessment.AccessNotes))
+                            {
+                                <small>Access notes: @assessment.AccessNotes</small>
+                            }
+                        </div>
+                        <time datetime="@assessment.StartsAtUtc.ToString("O")">@assessment.StartsAtUtc.ToLocalTime().ToString("MMM d, h:mm tt")</time>
+                    </li>
+                }
+            </ul>
+            @if (Model.UpcomingAssessmentCount > Model.UpcomingAssessments.Count)
+            {
+                <p class="dashboard-muted dashboard-list-note">Showing the next @Model.UpcomingAssessments.Count of @Model.UpcomingAssessmentCount assessments.</p>
+            }
+        }
+    </section>
+</div>
+
+<section id="courses" class="dashboard-section" aria-labelledby="courses-heading">
+    <div class="dashboard-section-heading">
+        <div><span class="dashboard-eyebrow">KEEP MOVING FORWARD</span><h2 id="courses-heading">Enrolled courses</h2></div>
+        <a class="dashboard-text-link" href="/#screen-resources">Browse courses and resources <span aria-hidden="true">→</span></a>
+    </div>
+    <div id="lessons"></div>
+    @if (Model.Courses.Count == 0)
+    {
+        <div class="dashboard-empty-state">
+            <h3>Your learning space is ready</h3>
+            <p>When you enroll in a course, its lessons and recorded progress will appear here.</p>
+            <a class="dashboard-secondary-button" href="/#screen-resources">Explore the course catalog</a>
+        </div>
+    }
+    else
+    {
+        <div class="dashboard-course-grid">
+            @foreach (var course in Model.Courses)
+            {
+                var isCompleted = course.LessonCount > 0 && course.CompletedLessons == course.LessonCount;
+                var courseStatus = course.LessonCount == 0 ? "No lessons yet" : isCompleted ? "Completed" : course.CompletedLessons > 0 ? "In progress" : "Not started";
+                <article class="dashboard-card dashboard-course-card">
+                    <div class="dashboard-course-heading">
+                        <span class="dashboard-course-subject">@course.Subject</span>
+                        <span class="dashboard-status-pill @(isCompleted ? "dashboard-status-complete" : string.Empty)">@courseStatus</span>
+                    </div>
+                    <h3>@course.Title</h3>
+                    @if (course.LessonCount == 0)
+                    {
+                        <p class="dashboard-muted">Lessons will appear here when they are published.</p>
+                    }
+                    else
+                    {
+                        <p class="dashboard-muted">@course.CompletedLessons of @course.LessonCount lessons completed</p>
+                        <div class="dashboard-progress" role="progressbar" aria-label="@course.Title progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="@course.ProgressPercent">
+                            <span style="width: @course.ProgressPercent%"></span>
+                        </div>
+                        <strong class="dashboard-progress-label">@course.ProgressPercent% complete</strong>
+                        <details class="dashboard-lesson-details">
+                            <summary>Lessons and videos <span>(@course.LessonCount)</span></summary>
+                            <ul class="dashboard-lesson-list">
+                                @foreach (var lesson in course.Lessons)
+                                {
+                                    <li>
+                                        <span>@lesson.Title <small>@lesson.DurationMinutes min · @(lesson.IsCompleted ? "Completed" : "Not completed")</small></span>
+                                        <a href="/Dashboard/Lesson/@lesson.Id" aria-label="Open lesson: @lesson.Title">Open</a>
+                                    </li>
+                                }
+                            </ul>
+                        </details>
+                        @if (isCompleted)
+                        {
+                            <a class="dashboard-certificate-link" href="/Dashboard/Certificate/@course.Id">View completion certificate <span aria-hidden="true">→</span></a>
+                        }
+                    }
+                </article>
+            }
+        </div>
+    }
+</section>
+
+<section class="dashboard-card dashboard-section" aria-labelledby="weekly-activity-heading">
+    <div class="dashboard-section-heading">
+        <div><span class="dashboard-eyebrow">CONSISTENCY BUILDS MOMENTUM</span><h2 id="weekly-activity-heading">Weekly learning activity</h2></div>
+        <span class="dashboard-status-pill">@Math.Round(weeklyTotalSeconds / 60d) min this week</span>
+    </div>
+    <ul class="dashboard-weekly-chart" aria-label="Recorded learning minutes by day, past seven days">
+        @foreach (var day in Model.WeeklyActivity)
+        {
+            var minutes = (int)Math.Round(day.ActivitySeconds / 60d);
+            var barHeight = weeklyMaximumSeconds == 0 ? 0 : (int)Math.Round(100d * day.ActivitySeconds / weeklyMaximumSeconds);
+            var dayLabel = day.DateUtc.ToString("dddd, MMMM d");
+            <li aria-label="@dayLabel: @minutes minutes">
+                <div class="dashboard-week-bar-track" aria-hidden="true"><span style="height: @(barHeight)%;"></span></div>
+                <span class="dashboard-week-day" aria-hidden="true">@day.DateUtc.ToString("ddd")</span>
+                <strong aria-hidden="true">@minutes <small>min</small></strong>
+            </li>
+        }
+    </ul>
+    @if (weeklyTotalSeconds == 0)
+    {
+        <p class="dashboard-muted dashboard-chart-empty">No timed learning activity was recorded in the last seven days.</p>
+    }
+</section>
+
+<div class="dashboard-two-column">
+    <section id="activities" class="dashboard-card dashboard-section" aria-labelledby="student-activity-heading">
+        <div class="dashboard-section-heading">
+            <div><span class="dashboard-eyebrow">YOUR RECENT STEPS</span><h2 id="student-activity-heading">Recent activities</h2></div>
+        </div>
+        @if (Model.RecentActivities.Count == 0)
+        {
+            <div class="dashboard-empty-state"><h3>Your activity will show here</h3><p>Lesson and learning activity records will appear as you use your courses.</p></div>
+        }
+        else
+        {
+            <ul class="dashboard-activity-list">
+                @foreach (var activity in Model.RecentActivities)
+                {
+                    <li>
+                        <span class="dashboard-activity-dot" aria-hidden="true"></span>
+                        <div><strong>@activity.Action</strong><small>@activity.CourseTitle@(string.IsNullOrWhiteSpace(activity.Topic) ? "" : $" · {activity.Topic}")</small></div>
+                        <time datetime="@activity.OccurredAtUtc.ToString("O")">@activity.OccurredAtUtc.ToLocalTime().ToString("g")</time>
+                    </li>
+                }
+            </ul>
+        }
+    </section>
+
+    <section id="quiz-scores" class="dashboard-card dashboard-section" aria-labelledby="quiz-scores-heading">
+        <div class="dashboard-section-heading">
+            <div><span class="dashboard-eyebrow">ASSESS YOUR LEARNING</span><h2 id="quiz-scores-heading">Recent quiz scores</h2></div>
+            <a class="dashboard-text-link" href="/#screen-resources">Open course catalog <span aria-hidden="true">→</span></a>
+        </div>
+        @if (Model.RecentQuizScores.Count == 0)
+        {
+            <div class="dashboard-empty-state"><h3>No quiz scores yet</h3><p>Scores from your completed quizzes will appear here.</p></div>
+        }
+        else
+        {
+            <ul class="dashboard-quiz-score-list">
+                @foreach (var score in Model.RecentQuizScores)
+                {
+                    <li>
+                        <div class="dashboard-quiz-score-heading"><div><strong>@score.Title</strong><small>@score.Topic</small></div><span class="dashboard-score">@score.Score%</span></div>
+                        <div class="dashboard-progress" role="progressbar" aria-label="@score.Title score" aria-valuemin="0" aria-valuemax="100" aria-valuenow="@score.Score">
+                            <span style="width: @score.Score%"></span>
+                        </div>
+                        <time datetime="@score.AttemptedAtUtc.ToString("O")">@score.AttemptedAtUtc.ToLocalTime().ToString("g")</time>
+                    </li>
+                }
+            </ul>
+        }
+    </section>
+</div>
+
+<section id="recommendations" class="dashboard-card dashboard-section" aria-labelledby="recommendations-heading">
+    <div class="dashboard-section-heading">
+        <div><span class="dashboard-eyebrow">A GOOD NEXT STEP</span><h2 id="recommendations-heading">Learning recommendations</h2></div>
+    </div>
+    @if (Model.Recommendations.Count == 0)
+    {
+        <div class="dashboard-empty-state"><h3>Recommendations will grow with your learning</h3><p>Enroll in a course or complete a quiz to get suggestions based on your courses and results.</p></div>
+    }
+    else
+    {
+        <div class="dashboard-recommendation-grid">
+            @foreach (var recommendation in Model.Recommendations)
+            {
+                <article class="dashboard-recommendation-card">
+                    <span class="dashboard-recommendation-mark" aria-hidden="true">→</span>
+                    <div><h3>@recommendation.Title</h3><p>@recommendation.Description</p><a class="dashboard-text-link" href="@recommendation.ActionHref">@recommendation.ActionLabel <span aria-hidden="true">→</span></a></div>
+                </article>
+            }
+        </div>
+    }
+</section>
+
+<div class="dashboard-two-column">
+    <section id="notifications" class="dashboard-card dashboard-section" aria-labelledby="student-notifications-heading">
+        <div class="dashboard-section-heading">
+            <div><span class="dashboard-eyebrow">STAY IN THE LOOP</span><h2 id="student-notifications-heading">Notifications</h2></div>
+        </div>
+        @if (Model.Announcements.Count == 0)
+        {
+            <div class="dashboard-empty-state"><h3>No announcements yet</h3><p>New updates will appear here when they are published.</p></div>
+        }
+        else
+        {
+            <ul class="dashboard-notification-list">
+                @foreach (var announcement in Model.Announcements)
+                {
+                    <li>
+                        <div><strong>@announcement.Title</strong><p>@announcement.Body</p><time datetime="@announcement.PublishedAtUtc.ToString("O")">@announcement.PublishedAtUtc.ToLocalTime().ToString("g")</time></div>
+                        @if (!announcement.IsRead)
+                        {
+                            <form asp-action="MarkAnnouncementRead" asp-route-announcementId="@announcement.Id" method="post">
+                                <button class="dashboard-small-button" type="submit">Mark read</button>
+                            </form>
+                        }
+                        else
+                        {
+                            <span class="dashboard-read-label">Read</span>
+                        }
+                    </li>
+                }
+            </ul>
+        }
+    </section>
+
+    <section id="certificates" class="dashboard-card dashboard-section" aria-labelledby="certificates-heading">
+        <div class="dashboard-section-heading">
+            <div><span class="dashboard-eyebrow">RECOGNIZE YOUR ACHIEVEMENTS</span><h2 id="certificates-heading">Certificate overview</h2></div>
+            <span class="dashboard-status-pill">@Model.CompletedCourseCount available</span>
+        </div>
+        @if (completedCourses.Count == 0)
+        {
+            <div class="dashboard-empty-state"><h3>Your first certificate is within reach</h3><p>Complete every recorded lesson in a course to access its completion certificate.</p><a class="dashboard-secondary-button" href="#courses">View enrolled courses</a></div>
+        }
+        else
+        {
+            <ul class="dashboard-certificate-list">
+                @foreach (var course in completedCourses)
+                {
+                    <li><span class="dashboard-certificate-mark" aria-hidden="true"><svg><use href="#dashboard-icon-award"></use></svg></span><strong>@course.Title</strong><a href="/Dashboard/Certificate/@course.Id">View certificate <span aria-hidden="true">→</span></a></li>
+                }
+            </ul>
+        }
+    </section>
+</div>
+
+<section id="quick-actions" class="dashboard-section" aria-labelledby="quick-actions-heading">
+    <div class="dashboard-section-heading">
+        <div><span class="dashboard-eyebrow">YOUR SHORTCUTS</span><h2 id="quick-actions-heading">Quick actions</h2></div>
+    </div>
+    <div class="dashboard-quick-actions">
+        <a class="dashboard-quick-action" href="@continueHref"><span aria-hidden="true"><svg><use href="#dashboard-icon-play-square"></use></svg></span><strong>@continueLabel</strong><small>@(nextLesson is null ? "Find a course to begin learning" : nextLesson.Course.Title)</small></a>
+        <a class="dashboard-quick-action" href="/#screen-resources"><span aria-hidden="true"><svg><use href="#dashboard-icon-folder-open"></use></svg></span><strong>Browse courses and resources</strong><small>@Model.ResourceCount published study resources</small></a>
+        <a class="dashboard-quick-action" href="#assignments"><span aria-hidden="true"><svg><use href="#dashboard-icon-calendar-days"></use></svg></span><strong>Review assignments</strong><small>@Model.PendingAssignmentCount pending</small></a>
+        <a class="dashboard-quick-action" href="#quiz-scores"><span aria-hidden="true"><svg><use href="#dashboard-icon-chart-pie"></use></svg></span><strong>Review quiz scores</strong><small>@Model.RecentQuizScores.Count recent results</small></a>
+        <a class="dashboard-quick-action" href="#certificates"><span aria-hidden="true"><svg><use href="#dashboard-icon-award"></use></svg></span><strong>View certificates</strong><small>@Model.CompletedCourseCount available</small></a>
+        <a class="dashboard-quick-action" href="/#screen-support"><span aria-hidden="true"><svg><use href="#dashboard-icon-life-buoy"></use></svg></span><strong>Get support</strong><small>@Model.OpenSupportTicketCount open request(s)</small></a>
+    </div>
+</section>
+
+<div class="dashboard-two-column">
+    <section class="dashboard-card dashboard-section dashboard-resource-banner" aria-labelledby="student-resources-heading">
+        <div><span class="dashboard-eyebrow">BUILT FOR EVERY LEARNER</span><h2 id="student-resources-heading">Study resources</h2><p>@Model.ResourceCount published learning resources are available, with more added as they are reviewed.</p></div>
+        <a class="dashboard-primary-button" href="/#screen-resources">Explore resources <span aria-hidden="true">→</span></a>
+    </section>
+
+    <section id="support-summary" class="dashboard-card dashboard-section dashboard-support-banner" aria-labelledby="student-support-heading">
+        <div><span class="dashboard-eyebrow">WE ARE HERE TO HELP</span><h2 id="student-support-heading">Grievance and support portal</h2><p>You have @Model.OpenSupportTicketCount open support request(s). New student requests keep the existing 72-hour resolution SLA.</p></div>
+        <a class="dashboard-secondary-button" href="/#screen-support">Open support portal <span aria-hidden="true">→</span></a>
+    </section>
+</div>

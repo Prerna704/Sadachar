@@ -299,13 +299,24 @@ public class LearningController(ApplicationDbContext db, IWebHostEnvironment env
     [AllowAnonymous]
     [HttpGet("resources")]
     public async Task<IActionResult> Resources([FromQuery] string? q, [FromQuery] string? type, [FromQuery] string? subject,
-        [FromQuery] Guid? courseId, [FromQuery] string? category, [FromQuery] string? difficulty, [FromQuery] string? sort = "recent", [FromQuery] int page = 1, [FromQuery] int pageSize = 12, [FromQuery] bool publicOnly = false, CancellationToken ct = default)
+        [FromQuery] Guid? courseId, [FromQuery] string? category, [FromQuery] string? difficulty, [FromQuery] string? sort = "recent", [FromQuery] int page = 1, [FromQuery] int pageSize = 12, [FromQuery] bool publicOnly = false, [FromQuery] string? title = null, CancellationToken ct = default)
     {
         page = Math.Max(1, page); pageSize = Math.Clamp(pageSize, 1, 50);
         var visibleResources = db.LearningResources.AsNoTracking().Where(r => r.IsPublished || (!publicOnly && IsStaff));
+        var totalAvailable = await visibleResources.CountAsync(ct);
         var filterValues = await visibleResources.Select(resource => new { resource.Type, resource.Subject, resource.Category, resource.Difficulty })
             .Distinct().ToListAsync(ct);
+        var storedCategories = await db.ResourceCategories.AsNoTracking().Where(resourceCategory => resourceCategory.IsActive)
+            .Select(resourceCategory => resourceCategory.Name).ToListAsync(ct);
+        var customCategories = storedCategories
+            .Concat(filterValues.Select(value => value.Category))
+            .Where(value => !string.IsNullOrWhiteSpace(value))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Where(value => !LearningResourceCategoryNames.Library.Contains(value, StringComparer.OrdinalIgnoreCase))
+            .OrderBy(value => value);
+        var categories = LearningResourceCategoryNames.Library.Concat(customCategories).ToArray();
         var query = visibleResources;
+        if (!string.IsNullOrWhiteSpace(title)) query = query.Where(r => r.Title.Contains(title.Trim()));
         if (!string.IsNullOrWhiteSpace(q)) query = query.Where(r => r.Title.Contains(q) || r.Description.Contains(q) || r.Subject.Contains(q));
         if (!string.IsNullOrWhiteSpace(type)) query = query.Where(r => r.Type == type);
         if (!string.IsNullOrWhiteSpace(subject)) query = query.Where(r => r.Subject == subject);
@@ -323,11 +334,11 @@ public class LearningController(ApplicationDbContext db, IWebHostEnvironment env
             IsCompleted = canBookmark && db.LearningActivities.Any(a => a.UserId == userId && a.ResourceId == r.Id && a.IsCompleted),
             ProgressPercent = canBookmark ? (db.LearningActivities.Where(a => a.UserId == userId && a.ResourceId == r.Id).OrderByDescending(a => a.OccurredAtUtc).Select(a => a.ProgressPercent).FirstOrDefault() ?? 0) : 0 }).ToListAsync(ct);
         return Ok(new {
-            Items = items, Total = total, Page = page, PageSize = pageSize,
+            Items = items, Total = total, TotalAvailable = totalAvailable, Page = page, PageSize = pageSize,
             Filters = new {
                 Types = filterValues.Select(value => value.Type).Where(value => !string.IsNullOrWhiteSpace(value)).Distinct().OrderBy(value => value),
                 Subjects = filterValues.Select(value => value.Subject).Where(value => !string.IsNullOrWhiteSpace(value)).Distinct().OrderBy(value => value),
-                Categories = filterValues.Select(value => value.Category).Where(value => !string.IsNullOrWhiteSpace(value)).Distinct().OrderBy(value => value),
+                Categories = categories,
                 Difficulties = filterValues.Select(value => value.Difficulty).Where(value => !string.IsNullOrWhiteSpace(value)).Distinct().OrderBy(value => value)
             }
         });
@@ -396,6 +407,14 @@ public class LearningController(ApplicationDbContext db, IWebHostEnvironment env
         if (current is null) { value.UserId = UserId; db.AccessibilityPreferences.Add(value); }
         else { current.FontSize = value.FontSize; current.FontFamily = value.FontFamily; current.Theme = value.Theme; current.LineSpacing = value.LineSpacing; current.ReduceMotion = value.ReduceMotion; current.UnderlineLinks = value.UnderlineLinks; current.ReadAloud = value.ReadAloud; }
         await db.SaveChangesAsync(ct);
+        Response.Cookies.Append("Sadachar.Theme", value.Theme == "paper" ? "light" : value.Theme, new CookieOptions
+        {
+            MaxAge = TimeSpan.FromDays(365),
+            Path = "/",
+            SameSite = SameSiteMode.Lax,
+            Secure = Request.IsHttps,
+            IsEssential = true
+        });
         return NoContent();
     }
 
@@ -627,7 +646,7 @@ public class LearningController(ApplicationDbContext db, IWebHostEnvironment env
     {
         if (file is null) return BadRequest(new { message = "Choose a file to upload." });
         var extension = Path.GetExtension(file.FileName).ToLowerInvariant();
-        var allowed = new[] { ".pdf", ".mp4", ".webm", ".mp3", ".wav", ".docx", ".xlsx" };
+        var allowed = new[] { ".pdf", ".epub", ".mp4", ".webm", ".mp3", ".wav", ".docx", ".xlsx" };
         if (file.Length is <= 0 or > 25 * 1024 * 1024 || !allowed.Contains(extension)) return BadRequest(new { message = "Unsupported or oversized file." });
         var directory = Path.Combine(environment.WebRootPath ?? Path.Combine(environment.ContentRootPath, "wwwroot"), "uploads", "resources");
         Directory.CreateDirectory(directory);

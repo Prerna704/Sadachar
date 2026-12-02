@@ -80,7 +80,7 @@ public class AccountController : Controller
     {
         if (User.Identity?.IsAuthenticated == true)
         {
-            return Redirect("~/");
+            return Redirect("/Dashboard");
         }
 
         return View(new LoginViewModel { ReturnUrl = returnUrl });
@@ -115,7 +115,7 @@ public class AccountController : Controller
                 return LocalRedirect(model.ReturnUrl);
             }
 
-            return Redirect("~/");
+            return Redirect("/Dashboard");
         }
 
         ModelState.AddModelError(string.Empty, "Email or password is incorrect.");
@@ -128,7 +128,7 @@ public class AccountController : Controller
     {
         if (User.Identity?.IsAuthenticated == true)
         {
-            return Redirect("~/");
+            return Redirect("/Dashboard");
         }
 
         return View(new StudentRegistrationViewModel());
@@ -178,8 +178,8 @@ public class AccountController : Controller
             return View(model);
         }
 
-        await _signInManager.SignInAsync(user, isPersistent: false);
-        return Redirect("~/");
+        await _signInManager.SignInAsync(user, isPersistent: true);
+        return Redirect("/Dashboard");
     }
 
     [Authorize]
@@ -192,6 +192,17 @@ public class AccountController : Controller
             await _signInManager.SignOutAsync();
             return RedirectToAction(nameof(Login));
         }
+
+        var savedTheme = await _db.AccessibilityPreferences.AsNoTracking()
+            .Where(preference => preference.UserId == user.Id)
+            .Select(preference => preference.Theme)
+            .FirstOrDefaultAsync();
+        ViewData["InitialTheme"] = savedTheme switch
+        {
+            "dark" => "dark",
+            "high-contrast" => "high-contrast",
+            _ => "light"
+        };
 
         return View(user);
     }

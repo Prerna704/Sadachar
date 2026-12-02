@@ -12,7 +12,7 @@ const AccessEdState = {
         fontSize: 100,
         fontFamily: 'default', // 'default' | 'dyslexia' | 'mono'
         lineSpacing: 1.6,
-        theme: 'paper', // 'paper' | 'light' | 'dark' | 'high-contrast'
+        theme: 'light', // 'light' | 'dark' | 'high-contrast'
         reduceMotion: false,
         visibleFocus: true,
         underlineLinks: false,
@@ -36,6 +36,7 @@ const AccessEdState = {
 // Initialize Application
 document.addEventListener('DOMContentLoaded', () => {
     loadAccessibilitySettings();
+    initAppSidebar();
     initScreenNavigation();
     initAccessibilityControls();
     initSpeechSynthesis();
@@ -70,11 +71,11 @@ function navigateToScreen(screenId) {
 
         // Update active class on nav items
         document.querySelectorAll('.sidebar-nav-item').forEach(item => {
-            if (item.getAttribute('data-screen') === screenId) {
-                item.classList.add('active');
-            } else {
-                item.classList.remove('active');
-            }
+            const isActive = item.getAttribute('data-screen') === screenId && item.style.display !== 'none';
+            item.classList.toggle('active', isActive);
+            const control = item.querySelector('a, button');
+            if (isActive) control?.setAttribute('aria-current', 'page');
+            else control?.removeAttribute('aria-current');
         });
 
         // Announce for screen readers
@@ -84,6 +85,101 @@ function navigateToScreen(screenId) {
             announcement.innerText = `Navigated to ${screenTitle}`;
         }
     }
+}
+
+function initAppSidebar() {
+    const wrapper = document.querySelector('.app-wrapper');
+    const sidebar = document.getElementById('app-sidebar');
+    const toggle = document.getElementById('app-sidebar-toggle');
+    const backdrop = document.getElementById('app-sidebar-backdrop');
+    const main = document.querySelector('.app-main');
+    if (!wrapper || !sidebar || !toggle || !backdrop) return;
+
+    const mobileNavigation = window.matchMedia('(max-width: 700px)');
+    const compactSidebar = window.matchMedia('(max-width: 900px)');
+
+    function setNavigationOpen(open) {
+        if (mobileNavigation.matches) {
+            wrapper.classList.toggle('is-sidebar-open', open);
+            wrapper.classList.remove('is-sidebar-collapsed');
+            document.body.classList.toggle('app-nav-open', open);
+            backdrop.hidden = !open;
+            sidebar.inert = !open;
+            sidebar.setAttribute('aria-hidden', String(!open));
+            if (main) {
+                main.inert = open;
+                main.setAttribute('aria-hidden', String(open));
+            }
+        } else {
+            wrapper.classList.remove('is-sidebar-open');
+            document.body.classList.remove('app-nav-open');
+            wrapper.classList.toggle('is-sidebar-collapsed', !open);
+            backdrop.hidden = true;
+            sidebar.inert = false;
+            sidebar.setAttribute('aria-hidden', 'false');
+            if (main) {
+                main.inert = false;
+                main.setAttribute('aria-hidden', 'false');
+            }
+        }
+
+        toggle.setAttribute('aria-expanded', String(open));
+        const label = mobileNavigation.matches
+            ? (open ? 'Close navigation' : 'Open navigation')
+            : (open ? 'Collapse navigation' : 'Expand navigation');
+        toggle.setAttribute('aria-label', label);
+        toggle.title = label;
+    }
+
+    setNavigationOpen(!mobileNavigation.matches && !compactSidebar.matches);
+
+    toggle.addEventListener('click', () => {
+        const isOpen = mobileNavigation.matches
+            ? wrapper.classList.contains('is-sidebar-open')
+            : !wrapper.classList.contains('is-sidebar-collapsed');
+        setNavigationOpen(!isOpen);
+        if (!isOpen && mobileNavigation.matches) {
+            sidebar.querySelector('.sidebar-nav-item a, .sidebar-nav-item button')?.focus();
+        }
+    });
+
+    backdrop.addEventListener('click', () => {
+        setNavigationOpen(false);
+        toggle.focus();
+    });
+
+    sidebar.querySelectorAll('.sidebar-nav-item a, .sidebar-nav-item button').forEach(link => {
+        link.addEventListener('click', () => {
+            if (mobileNavigation.matches) setNavigationOpen(false);
+        });
+    });
+
+    document.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && wrapper.classList.contains('is-sidebar-open')) {
+            setNavigationOpen(false);
+            toggle.focus();
+        } else if (event.key === 'Tab' && wrapper.classList.contains('is-sidebar-open')) {
+            const focusable = [...sidebar.querySelectorAll('a[href], button:not(:disabled)')]
+                .filter(element => element.getClientRects().length > 0);
+            const first = focusable[0];
+            const last = focusable[focusable.length - 1];
+            if (event.shiftKey && document.activeElement === first) {
+                event.preventDefault();
+                last?.focus();
+            } else if (!event.shiftKey && document.activeElement === last) {
+                event.preventDefault();
+                first?.focus();
+            }
+        }
+    });
+
+    window.addEventListener('resize', () => {
+        if (mobileNavigation.matches) {
+            setNavigationOpen(false);
+        } else {
+            setNavigationOpen(!compactSidebar.matches);
+        }
+    });
 }
 
 function initHomeNavigation() {
@@ -132,8 +228,8 @@ function initHomeNavigation() {
     document.querySelectorAll('#home-hero-cta').forEach(link => link.addEventListener('click', event => {
         if (!AccessEdState.currentUser) return;
         event.preventDefault();
-        if (['parent', 'volunteer'].includes(AccessEdState.currentRole)) {
-            document.getElementById('home-personalized')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        if (['student', 'parent', 'volunteer'].includes(AccessEdState.currentRole)) {
+            window.location.assign('/Dashboard');
             return;
         }
         const screen = ({ student: 'screen-student-dash', teacher: 'screen-teacher-dash', admin: 'screen-admin-dash', auditor: 'screen-compliance' })[AccessEdState.currentRole];
@@ -151,8 +247,8 @@ function navigateHomeDestination(destination) {
     let screen = 'screen-student-dash';
     let targetId = null;
     if (destination === 'dashboard') {
-        if (['parent', 'volunteer'].includes(AccessEdState.currentRole)) {
-            document.getElementById('home-personalized')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        if (['student', 'parent', 'volunteer'].includes(AccessEdState.currentRole)) {
+            window.location.assign('/Dashboard');
             return;
         }
         screen = roleScreens[AccessEdState.currentRole] || 'screen-student-dash';
@@ -163,15 +259,14 @@ function navigateHomeDestination(destination) {
         if (AccessEdState.currentRole === 'student') targetId = 'continue-heading';
     } else if (destination === 'notifications') {
         if (['parent', 'volunteer'].includes(AccessEdState.currentRole)) {
-            const section = document.querySelector(`#home-personalized [data-role-section="${AccessEdState.currentRole === 'parent' ? 'Notifications' : 'Upcoming activities'}"]`);
-            document.getElementById('home-personalized')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-            window.setTimeout(() => section?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 80);
+            window.location.assign('/Dashboard#notifications');
             return;
         }
         screen = roleScreens[AccessEdState.currentRole] || 'screen-student-dash';
         targetId = AccessEdState.currentRole === 'student' ? 'announcements-heading' : null;
     }
     else if (destination === 'courses') { screen = 'screen-resources'; targetId = 'available-courses-heading'; }
+    else if (destination === 'activities') { window.location.assign('/Dashboard#activities'); return; }
     else if (destination === 'accessibility') { screen = 'screen-accessibility-settings'; targetId = 'screen6-heading'; }
     else if (destination === 'support') { screen = 'screen-support'; targetId = 'screen8-heading'; }
     else if (destination === 'compliance') { screen = 'screen-compliance'; targetId = 'screen11-heading'; }
@@ -185,8 +280,8 @@ function setHomeQuickActions(role) {
     if (!host) return;
     const actionsByRole = {
         Student: [['Continue learning', 'learning'], ['Browse courses', 'courses'], ['Get support', 'support']],
-        Parent: [['Children’s progress', 'home'], ['Notifications', 'notifications'], ['Support center', 'support']],
-        Volunteer: [['Assigned students', 'home'], ['Upcoming activities', 'home'], ['Support center', 'support']],
+        Parent: [['Children’s progress', 'dashboard'], ['Notifications', 'notifications'], ['Support center', 'support']],
+        Volunteer: [['Assigned students', 'dashboard'], ['Upcoming activities', 'activities'], ['Support center', 'support']],
         Educator: [['Educator workspace', 'dashboard'], ['Manage courses', 'courses'], ['Compliance center', 'compliance']],
         Admin: [['Admin overview', 'dashboard'], ['Manage courses', 'courses'], ['Compliance center', 'compliance']],
         Auditor: [['Compliance reviews', 'compliance'], ['Governance support', 'support'], ['Learning resources', 'courses']]
@@ -313,7 +408,16 @@ async function loadPublicLandingHighlights() {
     const resourceRequest = fetch('/api/learning/resources?page=1&pageSize=3&sort=recent&publicOnly=true', { credentials: 'same-origin' })
         .then(response => { if (!response.ok) throw new Error(`Resources request failed (${response.status}).`); return response.json(); })
         .then(page => {
-            resourcesHost.innerHTML = page.items.length ? page.items.map((resource, index) => `<article class="home-resource-card"><span class="home-resource-icon resource-tone-${index + 1}" aria-hidden="true">${['▤', '◉', '✦'][index % 3]}</span><div><span class="home-card-eyebrow">${lmsEscape(resource.type || 'Learning resource')}</span><h3>${lmsEscape(resource.title)}</h3><p>${lmsEscape(resource.description || 'An accessible resource for your learning journey.')}</p><span class="home-resource-subject">${lmsEscape(resource.subject || resource.category || 'Sadachar resource')}</span></div></article>`).join('') : '<p class="home-empty-state">There are no published resources yet. Accessible materials will appear here as they are added.</p>';
+            resourcesHost.innerHTML = page.items.length ? page.items.map((resource, index) => {
+                const url = lmsSafeResourceUrl(resource.fileUrl);
+                const action = url
+                    ? `<a class="home-inline-link" href="${lmsEscape(url)}" target="_blank" rel="noopener noreferrer" data-landing-resource-open="${lmsEscape(resource.id)}" aria-label="Open ${lmsEscape(resource.title)} in a new tab">Open resource <span aria-hidden="true">→</span></a>`
+                    : '';
+                return `<article class="home-resource-card"><span class="home-resource-icon resource-tone-${index + 1}" aria-hidden="true">${['▤', '◉', '✦'][index % 3]}</span><div><span class="home-card-eyebrow">${lmsEscape(resource.type || 'Learning resource')}</span><h3>${lmsEscape(resource.title)}</h3><p>${lmsEscape(resource.description || 'An accessible resource for your learning journey.')}</p><span class="home-resource-subject">${lmsEscape(resource.subject || resource.category || 'Sadachar resource')}</span>${action}</div></article>`;
+            }).join('') : '<p class="home-empty-state">There are no published resources yet. Accessible materials will appear here as they are added.</p>';
+            resourcesHost.querySelectorAll('[data-landing-resource-open]').forEach(link => {
+                link.addEventListener('click', () => lmsTrackResourceActivity(link.dataset.landingResourceOpen, 'resource-opened'));
+            });
         }).catch(error => { console.error('Published resources could not be loaded.', error); resourcesHost.innerHTML = '<p class="home-empty-state">Resources are temporarily unavailable. Please check back soon.</p>'; });
     await Promise.all([courseRequest, resourceRequest]);
 }
@@ -400,6 +504,8 @@ function applyCurrentAccount(user) {
     if (auditButton) auditButton.hidden = !user || !['Admin', 'Auditor'].includes(user.role);
     const supportHeading = document.querySelector('#support-requests-panel h3');
     if (supportHeading && user && ['Admin', 'Auditor'].includes(user.role)) supportHeading.textContent = 'Support requests and SLA status';
+    const profileLearningCard = document.getElementById('profile-learning-card');
+    if (profileLearningCard) profileLearningCard.hidden = !user || user.role !== 'Student';
 
     const nameElement = document.getElementById('sidebar-user-name');
     const roleElement = document.getElementById('sidebar-user-role');
@@ -453,10 +559,11 @@ function applyCurrentAccount(user) {
     document.querySelectorAll('[data-auth-nav]').forEach(link => {
         link.hidden = link.dataset.authNav === 'authenticated' ? !user : Boolean(user);
     });
-    const logoutToken = document.getElementById('home-logout-token');
-    if (logoutToken) logoutToken.value = lmsCsrfToken || '';
+    document.querySelectorAll('#home-logout-token, #sidebar-logout-token').forEach(token => {
+        token.value = lmsCsrfToken || '';
+    });
     document.querySelectorAll('#home-hero-cta').forEach(link => {
-        link.href = user ? '#workspace' : '/Account/Register';
+        link.href = user ? '/Dashboard' : '/Account/Register';
         if (user) link.dataset.homeWorkspace = 'true';
         else delete link.dataset.homeWorkspace;
         const span = link.querySelector('span');
@@ -472,37 +579,35 @@ function applyCurrentAccount(user) {
     }
 
     navigateToScreen('screen-landing');
-    if (user && window.location.hash === '#support') navigateToScreen('screen-support');
+    const requestedScreen = window.location.hash.slice(1);
+    if (user && requestedScreen === 'support') navigateToScreen('screen-support');
+    else if (user && requestedScreen.startsWith('screen-') &&
+        document.getElementById(requestedScreen)?.classList.contains('screen-view')) {
+        navigateToScreen(requestedScreen);
+    }
 }
 
 function initScreenNavigation() {
     // Sidebar navigation clicks
     document.querySelectorAll('.sidebar-nav-item button, .sidebar-nav-item a').forEach(el => {
         el.addEventListener('click', (e) => {
-            e.preventDefault();
             const parent = el.closest('.sidebar-nav-item');
             const targetScreen = parent.getAttribute('data-screen');
+            if (!targetScreen && el.matches('a[href]')) return;
+            e.preventDefault();
             if (targetScreen) navigateToScreen(targetScreen);
         });
     });
 
-    // Mobile bottom bar clicks
-    document.querySelectorAll('.mobile-tab-btn').forEach(btn => {
-        btn.addEventListener('click', () => {
-            document.querySelectorAll('.mobile-tab-btn').forEach(b => b.classList.remove('active'));
-            btn.classList.add('active');
-            const screen = btn.getAttribute('data-screen');
-            if (screen) navigateToScreen(screen);
-        });
-    });
 }
 
 /* ==========================================================================
    Accessibility Engine
    ========================================================================== */
 
-function applyAccessibilitySettings() {
+function applyAccessibilitySettings(options = {}) {
     const a = AccessEdState.accessibility;
+    a.theme = window.SadacharTheme?.normalize(a.theme) || 'light';
 
     // Font size
     document.documentElement.style.setProperty('--font-scale', `${a.fontSize}%`);
@@ -516,16 +621,18 @@ function applyAccessibilitySettings() {
     if (a.fontFamily === 'mono') document.body.classList.add('font-mono');
 
     // Theme class
-    document.body.classList.remove('theme-light', 'theme-dark', 'theme-high-contrast');
-    if (a.theme === 'light') document.body.classList.add('theme-light');
-    if (a.theme === 'dark') document.body.classList.add('theme-dark');
-    if (a.theme === 'high-contrast') document.body.classList.add('theme-high-contrast');
+    if (window.SadacharTheme) {
+        window.SadacharTheme.setTheme(a.theme, { persist: options.persistTheme !== false });
+    } else {
+        document.body.classList.remove('theme-light', 'theme-dark', 'theme-high-contrast');
+        document.body.classList.add(a.theme === 'high-contrast' ? 'theme-high-contrast' : `theme-${a.theme}`);
+    }
     const themeToggle = document.getElementById('quick-contrast-btn');
     if (themeToggle) {
         const isDark = a.theme === 'dark';
         themeToggle.setAttribute('aria-label', isDark ? 'Switch to light mode' : 'Switch to dark mode');
+        themeToggle.setAttribute('aria-pressed', String(isDark));
         themeToggle.title = isDark ? 'Switch to light mode' : 'Switch to dark mode';
-        themeToggle.innerHTML = `<i class="bi ${isDark ? 'bi-sun' : 'bi-moon-stars'}" aria-hidden="true"></i>`;
     }
     document.querySelectorAll('[data-theme-name]').forEach(btn => {
         btn.classList.toggle('active', btn.getAttribute('data-theme-name') === a.theme);
@@ -558,7 +665,12 @@ function loadAccessibilitySettings() {
             console.error('Failed to parse saved settings', e);
         }
     }
-    applyAccessibilitySettings();
+    const storedTheme = window.SadacharTheme?.getStoredTheme();
+    AccessEdState.accessibility.theme = storedTheme
+        || window.SadacharTheme?.getTheme()
+        || window.SadacharTheme?.normalize(AccessEdState.accessibility.theme)
+        || 'light';
+    applyAccessibilitySettings({ persistTheme: false });
     document.querySelectorAll('[data-home-font-toggle]').forEach(button => button.setAttribute('aria-pressed', String(AccessEdState.accessibility.fontFamily === 'dyslexia')));
 }
 
@@ -616,12 +728,6 @@ function initAccessibilityControls() {
 
     document.getElementById('toggle-underline-links')?.addEventListener('change', (e) => {
         AccessEdState.accessibility.underlineLinks = e.target.checked;
-        applyAccessibilitySettings();
-    });
-
-    // Quickbar dark theme toggle
-    document.getElementById('quick-contrast-btn')?.addEventListener('click', () => {
-        AccessEdState.accessibility.theme = (AccessEdState.accessibility.theme === 'dark') ? 'paper' : 'dark';
         applyAccessibilitySettings();
     });
 
@@ -704,6 +810,9 @@ function initSpeechSynthesis() {
             } else if (e.code === 'ArrowLeft') {
                 document.getElementById('tts-prev-btn')?.click();
             }
+        }
+    });
+}
 
 function setSpeechStatus(message) { const status = document.getElementById('tts-status'); if (status) status.textContent = message || ''; }
 function loadSpeechVoices() {
@@ -732,9 +841,6 @@ function extractReadablePageText() {
     const clone = active.cloneNode(true);
     clone.querySelectorAll('nav, header, aside, button, input, select, textarea, script, style, [aria-hidden="true"], .learning-catalog-controls, #karaoke-reader-text, #tts-status').forEach(e => e.remove());
     return clone.innerText || clone.textContent || '';
-}
-        }
-    });
 }
 
 function toggleSpeech() {
@@ -968,6 +1074,13 @@ async function loadGrievanceTable() {
     const tableBody = document.getElementById('support-requests-tbody');
     const adminBody = document.getElementById('admin-ticket-list');
     if (!tableBody && !adminBody) return;
+
+    const role = AccessEdState.currentUser?.role;
+    if (!role || !['Student', 'Educator', 'Admin', 'Auditor'].includes(role)) {
+        if (tableBody) tableBody.innerHTML = '<tr><td colspan="4">Sign in with a student account to view grievance requests.</td></tr>';
+        if (adminBody) adminBody.innerHTML = '<tr><td colspan="6">Sign in with an authorized staff account to view support tickets.</td></tr>';
+        return;
+    }
 
     try {
         const res = await fetch('/api/governance/grievances');
@@ -1315,52 +1428,180 @@ async function lmsStartQuiz(id) {
     panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
+function lmsSafeResourceUrl(value) {
+    if (typeof value !== 'string' || !value.trim()) return null;
+    try {
+        const url = new URL(value, window.location.origin);
+        if (url.protocol === 'https:') return url.href;
+        if (url.origin === window.location.origin && url.pathname.startsWith('/uploads/resources/') && !decodeURIComponent(url.pathname).includes('..')) {
+            return `${url.pathname}${url.search}${url.hash}`;
+        }
+    } catch (error) {
+        console.error('A resource URL could not be validated.', error);
+    }
+    return null;
+}
+
+function lmsIsUploadedResourceUrl(value) {
+    const safeUrl = lmsSafeResourceUrl(value);
+    if (!safeUrl || !safeUrl.startsWith('/')) return false;
+    return new URL(safeUrl, window.location.origin).pathname.startsWith('/uploads/resources/');
+}
+
+function lmsIsPdfResource(safeUrl) {
+    if (!safeUrl) return false;
+    try {
+        return new URL(safeUrl, window.location.origin).pathname.toLowerCase().endsWith('.pdf');
+    } catch (error) {
+        console.error('A resource file type could not be determined.', error);
+        return false;
+    }
+}
+
+function lmsFormatResourceDate(value) {
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? 'Date unavailable' : new Intl.DateTimeFormat(undefined, { year: 'numeric', month: 'short', day: 'numeric' }).format(date);
+}
+
+function lmsTrackResourceActivity(resourceId, type) {
+    if (AccessEdState.currentUser?.role !== 'Student') return;
+    lmsJson('/api/learning/activities', {
+        method: 'POST',
+        body: JSON.stringify({ resourceId, type, progressSeconds: 0, isCompleted: false })
+    }).catch(error => console.error(`Resource ${type} activity could not be recorded.`, error));
+}
+
 async function lmsLoadResources() {
     const role = AccessEdState.currentUser?.role || 'Guest';
-    const q = new URLSearchParams({ page: String(lmsPage), pageSize: '12', sort: document.getElementById('resource-sort')?.value || 'recent' });
-    if (role === 'Guest') q.set('publicOnly', 'true');
-    const search = document.getElementById('resource-search')?.value.trim();
-    const type = document.getElementById('resource-type')?.value;
-    const subject = document.getElementById('resource-subject')?.value.trim();
-    const courseId = document.getElementById('resource-course')?.value;
-    const category = document.getElementById('resource-category')?.value.trim();
-    const difficulty = document.getElementById('resource-difficulty')?.value;
-    if (search) q.set('q', search); if (type) q.set('type', type); if (subject) q.set('subject', subject); if (courseId) q.set('courseId', courseId); if (category) q.set('category', category); if (difficulty) q.set('difficulty', difficulty);
-    const page = await lmsJson(`/api/learning/resources?${q}`);
+    const query = new URLSearchParams({ page: String(lmsPage), pageSize: '12', sort: document.getElementById('resource-sort')?.value || 'recent' });
+    if (role === 'Guest') query.set('publicOnly', 'true');
+    const title = document.getElementById('resource-search')?.value.trim();
+    const subject = document.getElementById('resource-subject')?.value;
+    const category = document.getElementById('resource-category')?.value;
+    if (title) query.set('title', title);
+    if (subject) query.set('subject', subject);
+    if (category) query.set('category', category);
+
+    const host = document.getElementById('resource-list');
+    const status = document.getElementById('resource-status');
+    let page;
+    try {
+        page = await lmsJson(`/api/learning/resources?${query}`);
+    } catch (error) {
+        console.error('The study resource library could not be loaded.', error);
+        if (host) {
+            host.innerHTML = `<div class="resource-error-state" role="alert"><h3>Resources are temporarily unavailable</h3><p>${lmsEscape(error.message)}</p><button class="resource-action" type="button" data-resource-retry>Try again</button></div>`;
+            host.querySelector('[data-resource-retry]')?.addEventListener('click', () => lmsLoadResources());
+        }
+        if (status) status.textContent = 'Study resources could not be loaded.';
+        return;
+    }
+
     const recommendationHost = document.getElementById('resource-recommendations');
     if (recommendationHost && role === 'Student') {
         try {
             const recommendations = await lmsJson('/api/learning/resources/recommendations');
-            recommendationHost.innerHTML = recommendations.length ? recommendations.map(item => `<article class="col-md-4"><div class="accessed-card h-100"><span class="status-chip audio-badge">${lmsEscape(item.type)} · ${lmsEscape(item.difficulty)}</span><h3 class="h6 fw-bold mt-2">${lmsEscape(item.title)}</h3><p class="small mb-0">${lmsEscape(item.subject)} · ${item.estimatedMinutes} min</p></div></article>`).join('') : '<p class="text-muted">Save or open a few resources to receive personalized recommendations.</p>';
-        } catch { recommendationHost.innerHTML = '<p class="text-muted">Recommendations are temporarily unavailable.</p>'; }
+            recommendationHost.innerHTML = recommendations.length ? recommendations.map(item => `<article class="col-md-4"><div class="accessed-card h-100"><span class="status-chip audio-badge">${lmsEscape(item.category || item.type)}</span><h4 class="h6 fw-bold mt-2">${lmsEscape(item.title)}</h4><p class="small mb-2">${lmsEscape(item.subject)} · ${item.estimatedMinutes} min</p><button class="resource-action" type="button" data-resource-recommendation="${lmsEscape(item.title)}">Find in library</button></div></article>`).join('') : '<p class="text-muted">Save or open a few resources to receive personalized recommendations.</p>';
+            recommendationHost.querySelectorAll('[data-resource-recommendation]').forEach(button => button.addEventListener('click', () => {
+                document.getElementById('resource-search').value = button.dataset.resourceRecommendation;
+                document.getElementById('resource-category').value = '';
+                document.getElementById('resource-subject').value = '';
+                lmsPage = 1;
+                lmsLoadResources();
+                document.getElementById('resource-search').focus();
+            }));
+        } catch (error) {
+            console.error('Learning resource recommendations could not be loaded.', error);
+            recommendationHost.innerHTML = '<p class="text-muted">Recommendations are temporarily unavailable.</p>';
+        }
     }
+
     lmsPageCount = Math.max(1, Math.ceil(page.total / page.pageSize));
     const filters = page.filters || {};
-    const typeSelect = document.getElementById('resource-type');
-    if (typeSelect) {
-        const selected = typeSelect.value;
-        typeSelect.innerHTML = '<option value="">All types</option>' + (filters.types || []).map(value => `<option value="${lmsEscape(value)}">${lmsEscape(value)}</option>`).join('');
-        if ((filters.types || []).includes(selected)) typeSelect.value = selected;
+    for (const [id, label, values] of [
+        ['resource-category', 'All categories', filters.categories || []],
+        ['resource-subject', 'All subjects', filters.subjects || []]
+    ]) {
+        const select = document.getElementById(id);
+        if (!select) continue;
+        const selected = select.value;
+        select.innerHTML = `<option value="">${label}</option>` + values.map(value => `<option value="${lmsEscape(value)}">${lmsEscape(value)}</option>`).join('');
+        if (values.includes(selected)) select.value = selected;
     }
-    const difficultySelect = document.getElementById('resource-difficulty');
-    if (difficultySelect) {
-        const selected = difficultySelect.value;
-        difficultySelect.innerHTML = '<option value="">All levels</option>' + (filters.difficulties || []).map(value => `<option value="${lmsEscape(value)}">${lmsEscape(value)}</option>`).join('');
-        if ((filters.difficulties || []).includes(selected)) difficultySelect.value = selected;
+    const publishCategory = document.getElementById('new-resource-category-choice');
+    if (publishCategory) {
+        const selected = publishCategory.value;
+        const categories = filters.categories || [];
+        publishCategory.innerHTML = '<option value="">Choose a category</option>' + categories.map(value => `<option value="${lmsEscape(value)}">${lmsEscape(value)}</option>`).join('');
+        if (categories.includes(selected)) publishCategory.value = selected;
     }
-    const subjectOptions = document.getElementById('resource-subject-options');
-    if (subjectOptions) subjectOptions.innerHTML = (filters.subjects || []).map(value => `<option value="${lmsEscape(value)}"></option>`).join('');
-    const categoryOptions = document.getElementById('resource-category-options');
-    if (categoryOptions) categoryOptions.innerHTML = (filters.categories || []).map(value => `<option value="${lmsEscape(value)}"></option>`).join('');
-    const host = document.getElementById('resource-list');
-    host.innerHTML = page.items.length ? page.items.map(resource => `<article class="col-md-6 col-lg-4"><div class="accessed-card learning-resource-card h-100">${resource.thumbnailUrl ? `<img class="img-fluid rounded mb-3" src="${lmsEscape(resource.thumbnailUrl)}" alt="" loading="lazy">` : ''}<span class="status-chip audio-badge">${lmsEscape(resource.type)} · ${lmsEscape(resource.difficulty)}${resource.isPublished ? '' : ' · Draft'}</span><h3 class="h5 fw-bold mt-3">${lmsEscape(resource.title)}</h3><p class="small">${lmsEscape(resource.subject)} · ${lmsEscape(resource.category)} · ${resource.estimatedMinutes} min</p><p>${lmsEscape(resource.description)}</p><div class="progress mb-2" role="progressbar" aria-label="${lmsEscape(resource.title)} progress" aria-valuenow="${resource.progressPercent}" aria-valuemin="0" aria-valuemax="100"><div class="progress-bar" style="width:${resource.progressPercent}%">${resource.progressPercent}%</div></div>${resource.fileUrl ? `<a class="btn-accessed-primary" href="${lmsEscape(resource.fileUrl)}" target="_blank" rel="noopener" ${role === 'Student' ? `data-resource-open="${resource.id}"` : ''}>${resource.isCompleted ? 'Review resource' : 'Open resource'}</a>` : '<span class="text-muted">No file attached</span>'}${resource.transcriptUrl ? `<a class="d-block mt-2" href="${lmsEscape(resource.transcriptUrl)}" target="_blank" rel="noopener">Open transcript</a>` : ''}${role === 'Student' && resource.isPublished ? `<button class="course-secondary ms-2" data-resource-complete="${resource.id}" aria-pressed="${resource.isCompleted}">${resource.isCompleted ? 'Mark incomplete' : 'Mark complete'}</button><button class="course-secondary ms-2" data-bookmark-resource="${resource.id}" aria-pressed="${resource.isBookmarked}">${resource.isBookmarked ? 'Remove saved' : 'Save resource'}</button>` : ''}${['Admin', 'Educator'].includes(role) ? `<div class="mt-2"><button class="course-secondary" data-edit-resource="${resource.id}">Edit</button>${role === 'Admin' ? `<button class="course-secondary ms-2" data-delete-resource="${resource.id}">Delete</button>` : ''}</div>` : ''}</div></article>`).join('') : '<p class="text-muted">No matching published resources have been found.</p>';
+
+    if (!host) return;
+    const totalAvailable = Number(page.totalAvailable ?? page.total);
+    const resultCount = document.getElementById('resource-results-count');
+    if (resultCount) resultCount.textContent = page.total === totalAvailable ? `${page.total} resource${page.total === 1 ? '' : 's'}` : `${page.total} of ${totalAvailable} resources`;
+
+    if (page.items.length) {
+        host.innerHTML = page.items.map(resource => {
+            const safeUrl = lmsSafeResourceUrl(resource.fileUrl);
+            const safeTranscript = lmsSafeResourceUrl(resource.transcriptUrl);
+            const safeThumbnail = lmsSafeResourceUrl(resource.thumbnailUrl);
+            const isPdf = lmsIsPdfResource(safeUrl);
+            const canDownload = safeUrl && lmsIsUploadedResourceUrl(safeUrl);
+            const categoryName = resource.category || 'Study Materials';
+            const createdAt = lmsEscape(resource.createdAtUtc || '');
+            const progress = role === 'Student' && Number(resource.progressPercent) > 0
+                ? `<div class="resource-card-status"><span>Progress</span><strong>${Number(resource.progressPercent)}%</strong></div><div class="resource-card-progress" role="progressbar" aria-label="${lmsEscape(resource.title)} progress" aria-valuenow="${Number(resource.progressPercent)}" aria-valuemin="0" aria-valuemax="100"><span style="width:${Number(resource.progressPercent)}%"></span></div>`
+                : '';
+            const actions = safeUrl
+                ? `${isPdf ? `<button class="resource-action" type="button" data-resource-preview="${resource.id}"><i class="bi bi-eye" aria-hidden="true"></i> View PDF</button>` : ''}<a class="resource-action resource-action-primary" href="${lmsEscape(safeUrl)}" target="_blank" rel="noopener noreferrer" ${role === 'Student' ? `data-resource-open="${resource.id}"` : ''}><i class="bi bi-box-arrow-up-right" aria-hidden="true"></i> Open</a>${canDownload ? `<a class="resource-action" href="${lmsEscape(safeUrl)}" download="${lmsEscape(resource.fileName || resource.title)}" ${role === 'Student' ? `data-resource-download="${resource.id}"` : ''}><i class="bi bi-download" aria-hidden="true"></i> Download</a>` : ''}`
+                : '<span class="resource-card-description">No file or learning link is attached to this resource yet.</span>';
+            return `<article class="resource-card">
+                ${safeThumbnail ? `<img class="resource-card-thumbnail" src="${lmsEscape(safeThumbnail)}" alt="" loading="lazy">` : ''}
+                <div class="resource-card-topline"><span class="resource-category-badge">${lmsEscape(categoryName)}</span>${resource.type ? `<span class="resource-type-badge">${lmsEscape(resource.type)}</span>` : ''}</div>
+                <h3>${lmsEscape(resource.title)}</h3>
+                <p class="resource-card-description">${lmsEscape(resource.description || 'No description provided.')}</p>
+                <div class="resource-card-meta"><span><i class="bi bi-book" aria-hidden="true"></i>${lmsEscape(resource.subject || 'General')}</span><time datetime="${createdAt}"><i class="bi bi-calendar3" aria-hidden="true"></i>Added ${lmsEscape(lmsFormatResourceDate(resource.createdAtUtc))}</time></div>
+                ${resource.accessibilityNotes ? `<p class="resource-card-description"><strong>Access notes:</strong> ${lmsEscape(resource.accessibilityNotes)}</p>` : ''}
+                ${progress}
+                <div class="resource-card-actions">${actions}${safeTranscript ? `<a class="resource-action" href="${lmsEscape(safeTranscript)}" target="_blank" rel="noopener noreferrer">Transcript</a>` : ''}</div>
+                ${role === 'Student' && resource.isPublished ? `<div class="resource-card-actions"><button class="course-secondary" type="button" data-resource-complete="${resource.id}" aria-pressed="${resource.isCompleted}">${resource.isCompleted ? 'Mark incomplete' : 'Mark complete'}</button><button class="course-secondary" type="button" data-bookmark-resource="${resource.id}" aria-pressed="${resource.isBookmarked}">${resource.isBookmarked ? 'Remove saved' : 'Save resource'}</button></div>` : ''}
+                ${['Admin', 'Educator'].includes(role) ? `<div class="resource-card-actions"><button class="course-secondary" type="button" data-edit-resource="${resource.id}">Edit</button>${role === 'Admin' ? `<button class="course-secondary" type="button" data-delete-resource="${resource.id}">Delete</button>` : ''}</div>` : ''}
+            </article>`;
+        }).join('');
+        if (status) status.textContent = `Showing ${page.items.length} resources. ${page.total} match the selected filters.`;
+    } else if (totalAvailable === 0) {
+        host.innerHTML = '<div class="resource-empty-state"><i class="bi bi-journal-bookmark" aria-hidden="true"></i><h3>No published resources yet</h3><p>Accessible study materials will appear here after an educator or administrator publishes them.</p></div>';
+        if (status) status.textContent = 'No published study resources are available yet.';
+    } else {
+        host.innerHTML = '<div class="resource-empty-state"><i class="bi bi-search" aria-hidden="true"></i><h3>No resources match these filters</h3><p>Try a different title, category, or subject.</p><button class="resource-action" type="button" data-resource-clear-empty>Clear filters</button></div>';
+        host.querySelector('[data-resource-clear-empty]')?.addEventListener('click', () => document.getElementById('clear-resource-filters')?.click());
+        if (status) status.textContent = 'No resources match the selected filters.';
+    }
+
+    host.querySelectorAll('[data-resource-preview]').forEach(button => button.addEventListener('click', () => {
+        const resource = page.items.find(item => item.id === button.dataset.resourcePreview);
+        const resourceUrl = lmsSafeResourceUrl(resource?.fileUrl);
+        const dialog = document.getElementById('resource-preview-dialog');
+        const content = document.getElementById('resource-preview-content');
+        if (!resource || !resourceUrl || !dialog || !content) return;
+        document.getElementById('resource-preview-heading').textContent = resource.title;
+        content.innerHTML = `<iframe src="${lmsEscape(resourceUrl)}" title="PDF preview: ${lmsEscape(resource.title)}"></iframe>`;
+        if (typeof dialog.showModal === 'function') {
+            dialog.showModal();
+            lmsTrackResourceActivity(resource.id, 'resource-viewed');
+        } else {
+            window.open(resourceUrl, '_blank', 'noopener,noreferrer');
+        }
+    }));
+    host.querySelectorAll('[data-resource-open]').forEach(link => link.addEventListener('click', () => lmsTrackResourceActivity(link.dataset.resourceOpen, 'resource-opened')));
+    host.querySelectorAll('[data-resource-download]').forEach(link => link.addEventListener('click', () => lmsTrackResourceActivity(link.dataset.resourceDownload, 'resource-downloaded')));
     host.querySelectorAll('[data-bookmark-resource]').forEach(button => button.addEventListener('click', async () => {
         try { await lmsJson(`/api/learning/resources/${button.dataset.bookmarkResource}/bookmark`, { method: 'POST' }); await lmsLoadResources(); }
         catch (error) { alert(error.message); }
     }));
-    host.querySelectorAll('[data-resource-open]').forEach(link => link.addEventListener('click', () => lmsJson('/api/learning/activities', { method: 'POST', body: JSON.stringify({ resourceId: link.dataset.resourceOpen, type: 'resource-opened', progressSeconds: 0, isCompleted: false }) }).catch(console.error)));
     host.querySelectorAll('[data-resource-complete]').forEach(button => button.addEventListener('click', async () => {
-        try { await lmsJson('/api/learning/activities', { method: 'POST', body: JSON.stringify({ resourceId: button.dataset.resourceComplete, type: 'resource-completed', progressSeconds: 0, progressPercent: button.getAttribute('aria-pressed') === 'true' ? 0 : 100, isCompleted: button.getAttribute('aria-pressed') !== 'true' }) }); await lmsLoadResources(); }
+        try { await lmsJson(`/api/learning/activities`, { method: 'POST', body: JSON.stringify({ resourceId: button.dataset.resourceComplete, type: 'resource-completed', progressSeconds: 0, progressPercent: button.getAttribute('aria-pressed') === 'true' ? 0 : 100, isCompleted: button.getAttribute('aria-pressed') !== 'true' }) }); await lmsLoadResources(); }
         catch (error) { alert(error.message); }
     }));
     host.querySelectorAll('[data-edit-resource]').forEach(button => button.addEventListener('click', async () => {
@@ -1375,9 +1616,13 @@ async function lmsLoadResources() {
         try { await lmsJson(`/api/learning/admin/resources/${button.dataset.deleteResource}`, { method: 'DELETE' }); await lmsLoadResources(); }
         catch (error) { alert(error.message); }
     }));
-    const label = document.getElementById('resource-page-label'); if (label) label.textContent = `Page ${lmsPage} of ${lmsPageCount} · ${page.total} resources`;
-    document.getElementById('resources-previous').disabled = lmsPage <= 1;
-    document.getElementById('resources-next').disabled = lmsPage >= lmsPageCount;
+
+    const label = document.getElementById('resource-page-label');
+    if (label) label.textContent = `Page ${lmsPage} of ${lmsPageCount} · ${page.total} resources`;
+    const previous = document.getElementById('resources-previous');
+    const next = document.getElementById('resources-next');
+    if (previous) previous.disabled = lmsPage <= 1;
+    if (next) next.disabled = lmsPage >= lmsPageCount;
 }
 
 async function lmsOpenLesson(id) {
@@ -1427,7 +1672,7 @@ function lmsSetupControls() {
         if (!AccessEdState.currentUser) { window.location.assign('/Account/Login'); return; }
         navigateHomeDestination('notifications');
     });
-    const reloadResources = () => { lmsPage = 1; lmsLoadResources().catch(console.error); };
+    const reloadResources = () => { lmsPage = 1; lmsLoadResources(); };
     const reloadCourses = () => lmsLoadCourses().catch(error => {
         const host = document.getElementById('available-courses-list');
         if (host) host.innerHTML = `<p class="text-muted">${lmsEscape(error.message)}</p>`;
@@ -1435,9 +1680,25 @@ function lmsSetupControls() {
     const debounced = callback => { let timer; return () => { clearTimeout(timer); timer = setTimeout(callback, 250); }; };
     ['course-search', 'course-subject'].forEach(id => document.getElementById(id)?.addEventListener('input', debounced(reloadCourses)));
     document.getElementById('course-enrollment')?.addEventListener('change', reloadCourses);
-    ['resource-type', 'resource-difficulty', 'resource-subject', 'resource-sort', 'resource-course', 'resource-category'].forEach(id => document.getElementById(id)?.addEventListener('change', reloadResources));
-    ['resource-subject', 'resource-category'].forEach(id => document.getElementById(id)?.addEventListener('input', debounced(reloadResources)));
-    document.getElementById('resource-search')?.addEventListener('input', (() => { let timer; return () => { clearTimeout(timer); timer = setTimeout(reloadResources, 250); }; })());
+    ['resource-subject', 'resource-category', 'resource-sort'].forEach(id => document.getElementById(id)?.addEventListener('change', reloadResources));
+    document.getElementById('resource-search')?.addEventListener('input', debounced(reloadResources));
+    document.getElementById('resource-filters')?.addEventListener('submit', event => { event.preventDefault(); reloadResources(); });
+    document.getElementById('clear-resource-filters')?.addEventListener('click', () => {
+        document.getElementById('resource-search').value = '';
+        document.getElementById('resource-category').value = '';
+        document.getElementById('resource-subject').value = '';
+        document.getElementById('resource-sort').value = 'recent';
+        reloadResources();
+    });
+    const resourcePreviewDialog = document.getElementById('resource-preview-dialog');
+    document.getElementById('resource-preview-close')?.addEventListener('click', () => resourcePreviewDialog?.close());
+    resourcePreviewDialog?.addEventListener('keydown', event => {
+        if (event.key === 'Escape') {
+            event.preventDefault();
+            resourcePreviewDialog.close();
+        }
+    });
+    resourcePreviewDialog?.addEventListener('close', () => { document.getElementById('resource-preview-content').replaceChildren(); });
     document.getElementById('resources-previous')?.addEventListener('click', () => { if (lmsPage > 1) { lmsPage--; lmsLoadResources(); } });
     document.getElementById('resources-next')?.addEventListener('click', () => { if (lmsPage < lmsPageCount) { lmsPage++; lmsLoadResources(); } });
     document.addEventListener('visibilitychange', () => {
@@ -1459,13 +1720,34 @@ function lmsSetupControls() {
         catch (error) { document.getElementById('admin-form-feedback').textContent = error.message; }
     });
     document.getElementById('admin-resource-form')?.addEventListener('submit', async event => {
-        event.preventDefault(); const feedback = document.getElementById('admin-form-feedback');
+        event.preventDefault();
+        const feedback = document.getElementById('resource-publish-feedback');
         try {
             let uploaded = {};
             const file = document.getElementById('new-resource-file').files[0];
+            const externalUrl = document.getElementById('new-resource-url').value.trim();
+            if (!file && !externalUrl) {
+                feedback.textContent = 'Upload a file or enter an external learning link.';
+                return;
+            }
             if (file) { const form = new FormData(); form.append('file', file); uploaded = await lmsJson('/api/learning/admin/resources/upload', { method: 'POST', body: form }); }
-            await lmsJson('/api/learning/admin/resources', { method: 'POST', body: JSON.stringify({ title: document.getElementById('new-resource-title').value, description: '', type: document.getElementById('new-resource-type').value, category: '', subject: document.getElementById('new-resource-subject').value, fileUrl: uploaded.url || null, fileName: uploaded.fileName || null, transcriptUrl: null, courseId: null, isPublished: true, difficulty: 'Beginner', estimatedMinutes: 15 }) });
-            event.target.reset(); feedback.textContent = 'Resource published.'; await lmsLoadResources();
+            await lmsJson('/api/learning/admin/resources', { method: 'POST', body: JSON.stringify({
+                title: document.getElementById('new-resource-title').value,
+                description: document.getElementById('new-resource-description').value,
+                type: document.getElementById('new-resource-type').value,
+                category: document.getElementById('new-resource-category-choice').value,
+                subject: document.getElementById('new-resource-subject').value,
+                fileUrl: uploaded.url || externalUrl || null,
+                fileName: uploaded.fileName || null,
+                transcriptUrl: null,
+                courseId: null,
+                isPublished: true,
+                difficulty: 'Beginner',
+                estimatedMinutes: 15
+            }) });
+            event.target.reset();
+            feedback.textContent = 'Resource published and available in the library.';
+            await lmsLoadResources();
         } catch (error) { feedback.textContent = error.message; }
     });
     document.getElementById('admin-category-form')?.addEventListener('submit', async event => {
@@ -1506,22 +1788,23 @@ function lmsSetupControls() {
 async function lmsLoadPreferences() {
     if (!AccessEdState.currentUser) return;
     const saved = await lmsJson('/api/learning/preferences');
+    const storedTheme = window.SadacharTheme?.getStoredTheme();
     AccessEdState.accessibility = { ...AccessEdState.accessibility, fontSize: saved.fontSize, fontFamily: saved.fontFamily,
-        theme: saved.theme, lineSpacing: Number(saved.lineSpacing), reduceMotion: saved.reduceMotion,
+        theme: storedTheme || window.SadacharTheme?.normalize(saved.theme) || 'light', lineSpacing: Number(saved.lineSpacing), reduceMotion: saved.reduceMotion,
         underlineLinks: saved.underlineLinks, readAloud: saved.readAloud };
     applyAccessibilitySettings();
     const slider = document.getElementById('setting-text-size'); if (slider) slider.value = saved.fontSize;
     document.querySelectorAll('.profile-setting-row input[type="checkbox"]').forEach(input => {
         if (input.getAttribute('aria-label') === 'Dyslexia-friendly font') input.checked = saved.fontFamily === 'dyslexia';
-        if (input.getAttribute('aria-label') === 'High contrast mode') input.checked = saved.theme === 'high-contrast';
+        if (input.getAttribute('aria-label') === 'High contrast mode') input.checked = AccessEdState.accessibility.theme === 'high-contrast';
         if (input.getAttribute('aria-label') === 'Read aloud tool') input.checked = saved.readAloud;
         if (input.getAttribute('aria-label') === 'Reduce motion') input.checked = saved.reduceMotion;
     });
 }
 
 const lmsOriginalApplyAccessibility = applyAccessibilitySettings;
-applyAccessibilitySettings = function () {
-    lmsOriginalApplyAccessibility();
+applyAccessibilitySettings = function (options) {
+    lmsOriginalApplyAccessibility(options);
     if (!AccessEdState.currentUser || !lmsCsrfToken) return;
     clearTimeout(preferenceSaveTimer);
     preferenceSaveTimer = setTimeout(() => lmsFetch('/api/learning/preferences', { method: 'PUT', body: JSON.stringify({
@@ -1533,3 +1816,8 @@ applyAccessibilitySettings = function () {
 };
 
 loadCurrentAccount = lmsBoot;
+
+window.addEventListener('sadachar:themechange', event => {
+    AccessEdState.accessibility.theme = event.detail.theme;
+    applyAccessibilitySettings();
+});
