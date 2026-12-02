@@ -5,12 +5,12 @@ namespace Sadachar.Web.ViewModels;
 
 public class LoginViewModel
 {
-    [Required(ErrorMessage = "Email address is required.")]
-    [EmailAddress(ErrorMessage = "Please enter a valid email address.")]
+    [Required]
+    [EmailAddress]
     [Display(Name = "Email address")]
     public string Email { get; set; } = string.Empty;
 
-    [Required(ErrorMessage = "Password is required.")]
+    [Required]
     [DataType(DataType.Password)]
     public string Password { get; set; } = string.Empty;
 
@@ -22,43 +22,41 @@ public class LoginViewModel
 
 public class StudentRegistrationViewModel
 {
-    [Required(ErrorMessage = "Full name is required.")]
+    [Required]
     [StringLength(150)]
     [Display(Name = "Full name")]
     public string FullName { get; set; } = string.Empty;
 
-    [Required(ErrorMessage = "Email address is required.")]
-    [EmailAddress(ErrorMessage = "Please enter a valid email address.")]
+    [Required]
+    [EmailAddress]
     [Display(Name = "Email address")]
     public string Email { get; set; } = string.Empty;
 
-    [Required(ErrorMessage = "Password is required.")]
-    [StringLength(100, MinimumLength = 8, ErrorMessage = "Password must be at least 8 characters long.")]
+    [Required]
+    [StringLength(100, MinimumLength = 8)]
     [DataType(DataType.Password)]
     [Display(Name = "Password")]
     public string Password { get; set; } = string.Empty;
 
-    [Required(ErrorMessage = "Please confirm your password.")]
+    [Required]
     [DataType(DataType.Password)]
-    [Compare(nameof(Password), ErrorMessage = "Passwords do not match.")]
+    [Compare(nameof(Password))]
     [Display(Name = "Confirm password")]
     public string ConfirmPassword { get; set; } = string.Empty;
 
     [Required]
-    [Display(Name = "Register as")]
+    [EnumDataType(typeof(RegistrationRole))]
+    [Display(Name = "I’m joining as")]
     public RegistrationRole Role { get; set; } = RegistrationRole.Student;
 
-    [Display(Name = "Accessibility needs (optional)")]
-    public List<string> AccessibilityNeeds { get; set; } = [];
-
-    [Display(Name = "Department / Course")]
-    public string? Department { get; set; }
+    [Range(typeof(bool), "true", "true", ErrorMessage = "Please accept the terms to create an account.")]
+    [Display(Name = "I agree to the Terms and Conditions")]
+    public bool AcceptTerms { get; set; }
 }
 
 public enum RegistrationRole
 {
     Student = 1,
-    Teacher = 2,
     Parent = 5,
     Volunteer = 6
 }
