@@ -39,6 +39,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<QuizAttempt> QuizAttempts => Set<QuizAttempt>();
     public DbSet<CourseCertificate> CourseCertificates => Set<CourseCertificate>();
     public DbSet<Notification> Notifications => Set<Notification>();
+    public DbSet<AttendanceRecord> AttendanceRecords => Set<AttendanceRecord>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -108,6 +109,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
         builder.Entity<ParentStudentLink>().HasIndex(x => new { x.ParentUserId, x.StudentUserId }).IsUnique();
         builder.Entity<ParentStudentLink>().HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.ParentUserId).OnDelete(DeleteBehavior.NoAction);
         builder.Entity<ParentStudentLink>().HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.StudentUserId).OnDelete(DeleteBehavior.NoAction);
+        builder.Entity<VolunteerStudentAssignment>().ToTable("VolunteerStudentAssignments");
         builder.Entity<VolunteerStudentAssignment>().HasIndex(x => new { x.VolunteerUserId, x.StudentUserId }).IsUnique();
         builder.Entity<VolunteerStudentAssignment>().HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.VolunteerUserId).OnDelete(DeleteBehavior.NoAction);
         builder.Entity<VolunteerStudentAssignment>().HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.StudentUserId).OnDelete(DeleteBehavior.NoAction);
@@ -147,6 +149,14 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
             entity.HasIndex(x => new { x.UserId, x.CreatedAtUtc });
             entity.HasIndex(x => new { x.UserId, x.SourceType, x.SourceId }).IsUnique();
             entity.HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+        builder.Entity<AttendanceRecord>(entity =>
+        {
+            entity.HasIndex(x => new { x.AttendanceDate, x.ClassLevel });
+            entity.HasIndex(x => new { x.StudentUserId, x.AttendanceDate, x.CourseId });
+            entity.HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.StudentUserId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.TeacherUserId).OnDelete(DeleteBehavior.NoAction);
+            entity.HasOne<Course>().WithMany().HasForeignKey(x => x.CourseId).OnDelete(DeleteBehavior.SetNull);
         });
     }
 }

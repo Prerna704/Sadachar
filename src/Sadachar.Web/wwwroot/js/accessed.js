@@ -400,15 +400,173 @@ async function renderTeacherHome(data) {
     if (title) title.textContent = 'Assigned students';
     if (note) note.textContent = 'Students and course progress within your current assignments.';
     const students = data.students || [];
+    const roster = data.studentRoster || [];
+    const courses = data.courses || [];
     const progress = data.progress || [];
     const names = [...new Set(students.map(student => student.fullName))];
     if (list) list.innerHTML = names.length ? names.map(name => {
-        const courses = progress.filter(item => item.studentName === name);
-        return `<article class="home-personal-course"><div><span class="home-personal-course-subject">Assigned student</span><h4>${lmsEscape(name)}</h4><p>${courses.length ? courses.map(course => `${lmsEscape(course.courseTitle)} · ${course.progressPercent}%`).join('<br>') : 'No enrolled course progress recorded yet.'}</p></div></article>`;
+        const coursesForStudent = progress.filter(item => item.studentName === name);
+        return `<article class="home-personal-course"><div><span class="home-personal-course-subject">Assigned student</span><h4>${lmsEscape(name)}</h4><p>${coursesForStudent.length ? coursesForStudent.map(course => `${lmsEscape(course.courseTitle)} · ${course.progressPercent}%`).join('<br>') : 'No enrolled course progress recorded yet.'}</p></div></article>`;
     }).join('') : '<p class="home-personal-empty">You do not have any student assignments yet.</p>';
     const activities = data.upcomingActivities || [];
     const tasks = data.pendingSupportTasks || [];
-    if (stats) stats.innerHTML = [['Assigned students', students.length], ['Upcoming activities', activities.length], ['Pending support tasks', tasks.length], ['Course records', progress.length]].map(([label, value]) => `<article class="home-personal-stat"><strong>${lmsEscape(value)}</strong><span>${lmsEscape(label)}</span></article>`).join('');
+    if (stats) stats.innerHTML = [['Assigned students', students.length], ['Total students', roster.length], ['Courses', courses.length], ['Open support tasks', tasks.length]].map(([label, value]) => `<article class="home-personal-stat"><strong>${lmsEscape(value)}</strong><span>${lmsEscape(label)}</span></article>`).join('');
+
+    const hubMetrics = document.getElementById('teacher-hub-metrics');
+    if (hubMetrics) {
+        hubMetrics.innerHTML = [
+            ['Assigned Students', students.length, 'Your cohort'],
+            ['All Learners', roster.length, 'Category A/B/C roster'],
+            ['Courses', courses.length, `${courses.reduce((a, c) => a + (c.lessonCount || 0), 0)} total lessons`],
+            ['Support Tasks', tasks.length, '72-hr SLA queue']
+        ].map(([label, val, sub]) => `<div class="col-sm-6 col-xl-3"><div class="accessed-card bg-white h-100"><span class="small text-muted fw-semibold">${lmsEscape(label)}</span><div class="h3 fw-bold my-1">${lmsEscape(val)}</div><small class="text-muted">${lmsEscape(sub)}</small></div></div>`).join('');
+    }
+
+    const teacherActivityList = document.getElementById('spa-teacher-activity-chart');
+    const teacherActivityTotal = document.getElementById('spa-teacher-activity-total');
+    if (teacherActivityList) {
+        const tAct = data.teacherActivity || [];
+        const active = tAct.filter(x => (x.activityScore || 0) > 0);
+        const avgScore = active.length ? Math.round(active.reduce((a, b) => a + b.activityScore, 0) / active.length) : 0;
+        const totalAtt = tAct.reduce((a, b) => a + (b.attendanceMarkedCount || 0), 0);
+        if (teacherActivityTotal) teacherActivityTotal.textContent = `${avgScore}% avg activity · ${totalAtt} attendance marked`;
+        teacherActivityList.innerHTML = tAct.length
+            ? tAct.map(item => {
+                const label = new Date(`${item.date}T00:00:00`).toLocaleDateString([], { weekday: 'short' });
+                return `<div class="weekly-activity-row"><span>${lmsEscape(label)}</span><progress max="100" value="${item.activityScore}"></progress><span>${item.activityScore}% · ${item.attendanceMarkedCount} att. · ${item.sessionsCount} sess.</span></div>`;
+            }).join('')
+            : '<p class="text-muted small mb-0">No recent teaching activity recorded yet.</p>';
+    }
+
+    const attDateInput = document.getElementById('spa-teacher-att-date');
+    if (attDateInput && !attDateInput.value) {
+        const now = new Date();
+        attDateInput.value = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    }
+
+    const availableClasses = data.availableClasses || ['Class 6', 'Class 7', 'Class 8', 'Class 9', 'Class 10', 'Class 11', 'Class 12', 'UG / College'];
+    const classChoices = availableClasses.filter(c => c !== 'All Classes');
+    const rosterBody = document.getElementById('teacher-student-roster-body');
+    const rosterFeedback = document.getElementById('teacher-roster-feedback');
+    const renderRosterRows = (filterText = '') => {
+        if (!rosterBody) return;
+        const q = filterText.trim().toLowerCase();
+        const filtered = roster.filter(s => !q || `${s.fullName} ${s.email} ${s.studentCode} ${s.classLevel} ${s.disability}`.toLowerCase().includes(q));
+        rosterBody.innerHTML = filtered.length ? filtered.map(s => `<tr>
+            <td><strong>${lmsEscape(s.fullName)}</strong><br><small class="text-muted">${lmsEscape(s.email)} · <code>${lmsEscape(s.studentCode)}</code></small><br><span class="status-chip in-review">${lmsEscape(s.disability)}</span></td>
+            <td>
+                <div class="d-flex align-items-center gap-1">
+                    <select class="form-select form-select-sm" style="width:auto;" data-teacher-class-select="${lmsEscape(s.id)}" aria-label="Class for ${lmsEscape(s.fullName)}">
+                        ${classChoices.map(c => `<option value="${lmsEscape(c)}"${s.classLevel === c ? ' selected' : ''}>${lmsEscape(c)}</option>`).join('')}
+                    </select>
+                    <button type="button" class="btn btn-sm btn-outline-primary" data-teacher-class-save="${lmsEscape(s.id)}">Save</button>
+                </div>
+            </td>
+            <td><strong>${s.attendanceRatePercent ?? 100}%</strong><br><small class="text-muted">${s.attendancePresentCount ?? 0}/${s.attendanceTotalCount ?? 0} days · ${s.weeklyMinutes} min/wk</small></td>
+            <td>
+                <div class="d-flex align-items-center gap-1">
+                    <select class="form-select form-select-sm" style="width:auto;" data-teacher-cat-select="${lmsEscape(s.id)}" aria-label="Category for ${lmsEscape(s.fullName)}">
+                        <option value="A"${s.studentCategory === 'A' ? ' selected' : ''}>Category A</option>
+                        <option value="B"${s.studentCategory === 'B' ? ' selected' : ''}>Category B</option>
+                        <option value="C"${s.studentCategory === 'C' ? ' selected' : ''}>Category C</option>
+                    </select>
+                    <button type="button" class="btn btn-sm btn-primary" data-teacher-cat-save="${lmsEscape(s.id)}">Assign</button>
+                </div>
+            </td>
+            <td>
+                <div class="d-flex flex-wrap gap-1">
+                    <button type="button" class="btn btn-sm ${s.todayStatus === 'Present' ? 'btn-success fw-bold' : 'btn-outline-success'}" data-teacher-att="${lmsEscape(s.id)}" data-att-status="Present">${s.todayStatus === 'Present' ? '✓ Present' : 'Present'}</button>
+                    <button type="button" class="btn btn-sm ${s.todayStatus === 'Absent' ? 'btn-danger fw-bold' : 'btn-outline-danger'}" data-teacher-att="${lmsEscape(s.id)}" data-att-status="Absent">${s.todayStatus === 'Absent' ? '✕ Absent' : 'Absent'}</button>
+                </div>
+            </td>
+            <td>
+                <button type="button" class="btn btn-sm ${s.isAssignedToMe ? 'btn-success' : 'btn-outline-secondary'}" data-teacher-assign="${lmsEscape(s.id)}">
+                    ${s.isAssignedToMe ? '✓ Assigned' : '+ Assign'}
+                </button>
+            </td>
+        </tr>`).join('') : '<tr><td colspan="6" class="text-muted">No matching learners found.</td></tr>';
+
+        rosterBody.querySelectorAll('[data-teacher-class-save]').forEach(btn => btn.addEventListener('click', async () => {
+            const sid = btn.dataset.teacherClassSave;
+            const sel = rosterBody.querySelector(`[data-teacher-class-select="${sid}"]`);
+            if (!sel) return;
+            try {
+                const res = await lmsJson(`/api/learning/teacher/students/${sid}/class`, {
+                    method: 'PUT',
+                    body: JSON.stringify({ classLevel: sel.value })
+                });
+                const item = roster.find(x => x.id === sid);
+                if (item) item.classLevel = res.classLevel;
+                if (rosterFeedback) rosterFeedback.textContent = res.message || 'Class updated.';
+            } catch (err) {
+                if (rosterFeedback) rosterFeedback.textContent = err.message;
+            }
+        }));
+
+        rosterBody.querySelectorAll('[data-teacher-cat-save]').forEach(btn => btn.addEventListener('click', async () => {
+            const sid = btn.dataset.teacherCatSave;
+            const sel = rosterBody.querySelector(`[data-teacher-cat-select="${sid}"]`);
+            if (!sel) return;
+            try {
+                const res = await lmsJson(`/api/learning/teacher/students/${sid}/category`, {
+                    method: 'PUT',
+                    body: JSON.stringify({ studentCategory: sel.value })
+                });
+                const item = roster.find(x => x.id === sid);
+                if (item) item.studentCategory = res.studentCategory;
+                if (rosterFeedback) rosterFeedback.textContent = res.message || 'Category updated.';
+            } catch (err) {
+                if (rosterFeedback) rosterFeedback.textContent = err.message;
+            }
+        }));
+
+        rosterBody.querySelectorAll('[data-teacher-att]').forEach(btn => btn.addEventListener('click', async () => {
+            const sid = btn.dataset.teacherAtt;
+            const status = btn.dataset.attStatus;
+            const selClass = rosterBody.querySelector(`[data-teacher-class-select="${sid}"]`)?.value || 'Class 10';
+            const dateVal = document.getElementById('spa-teacher-att-date')?.value;
+            try {
+                const res = await lmsJson('/api/learning/teacher/attendance', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        studentUserId: sid,
+                        classLevel: selClass,
+                        attendanceDate: dateVal ? `${dateVal}T00:00:00` : new Date().toISOString(),
+                        status
+                    })
+                });
+                if (rosterFeedback) rosterFeedback.textContent = res.message || 'Attendance marked.';
+                const refreshed = await lmsJson('/api/learning/teacher-home');
+                await renderTeacherHome(refreshed);
+            } catch (err) {
+                if (rosterFeedback) rosterFeedback.textContent = err.message;
+            }
+        }));
+
+        rosterBody.querySelectorAll('[data-teacher-assign]').forEach(btn => btn.addEventListener('click', async () => {
+            const sid = btn.dataset.teacherAssign;
+            try {
+                const res = await lmsJson(`/api/learning/teacher/students/${sid}/assign`, { method: 'POST' });
+                const refreshed = await lmsJson('/api/learning/teacher-home');
+                await renderTeacherHome(refreshed);
+                if (rosterFeedback) rosterFeedback.textContent = res.assigned ? 'Student added to your cohort.' : 'Student removed from your cohort.';
+            } catch (err) {
+                if (rosterFeedback) rosterFeedback.textContent = err.message;
+            }
+        }));
+    };
+    renderRosterRows(document.getElementById('spa-teacher-roster-search')?.value || '');
+    const searchEl = document.getElementById('spa-teacher-roster-search');
+    if (searchEl && !searchEl.dataset.bound) {
+        searchEl.dataset.bound = '1';
+        searchEl.addEventListener('input', () => renderRosterRows(searchEl.value));
+    }
+
+    const teacherCourseList = document.getElementById('teacher-course-list');
+    if (teacherCourseList) {
+        teacherCourseList.innerHTML = courses.length ? `<div class="row g-3">${courses.map(c => `<div class="col-md-6"><div class="accessed-card bg-white h-100"><div class="d-flex flex-wrap justify-content-between gap-1 mb-2"><span class="status-chip in-review">${lmsEscape(c.subject)}</span><span class="status-chip">${lmsEscape(c.targetClass || 'All Classes')}</span><span class="status-chip resolved">${c.isPublished ? 'Published' : 'Draft'}</span></div><h3 class="h6 fw-bold">${lmsEscape(c.title)}</h3><p class="small text-muted mb-2">${lmsEscape(c.description || '')}</p><small class="fw-semibold">${c.lessonCount} lessons · ${c.quizCount} quizzes · ${c.enrolledCount} enrolled</small></div></div>`).join('')}</div>` : '<p class="text-muted">No courses created yet.</p>';
+    }
+
     renderRoleSection('Upcoming activities', activities.length
         ? `<div class="home-role-list">${activities.map(item => `<article class="home-role-row"><div><strong>${lmsEscape(item.title)}</strong><small>${new Date(item.startsAtUtc).toLocaleString()} · ${lmsEscape(item.studentName || item.type)}${item.accessNotes ? ` · ${lmsEscape(item.accessNotes)}` : ''}</small></div></article>`).join('')}</div>`
         : '<p class="home-personal-empty">No upcoming activities are scheduled for you or your assigned students.</p>');
@@ -548,20 +706,75 @@ function applyCurrentAccount(user) {
     const avatarElement = document.getElementById('sidebar-user-avatar');
     if (nameElement) nameElement.textContent = displayName;
     if (roleElement) roleElement.textContent = roleLabel;
-    if (avatarElement) avatarElement.textContent = initials;
+    if (avatarElement) {
+        if (user?.profilePhotoUrl) {
+            avatarElement.innerHTML = `<img src="${lmsEscape(user.profilePhotoUrl)}" alt="${lmsEscape(displayName)}" />`;
+        } else {
+            avatarElement.textContent = initials;
+        }
+    }
+
+    const guestBanner = document.getElementById('profile-guest-banner');
+    if (guestBanner) {
+        guestBanner.hidden = Boolean(user);
+        guestBanner.style.display = user ? 'none' : '';
+    }
 
     const profileName = document.getElementById('profile-display-name');
+    const profileEmailText = document.getElementById('profile-email-text');
     const profileRole = document.getElementById('profile-display-role');
     const profileAvatar = document.getElementById('profile-avatar');
+    const profileAvatarImg = document.getElementById('profile-avatar-img');
+    const profilePhotoRemove = document.getElementById('prof-photo-remove');
     const profileDisability = document.getElementById('profile-disability');
     const profileNameInput = document.getElementById('prof-name');
     const profileEmailInput = document.getElementById('prof-email');
+    const profilePhoneInput = document.getElementById('prof-phone');
+    const profileDisabilitySelect = document.getElementById('prof-disability');
+    const profileCategoryWrap = document.getElementById('prof-category-wrap');
+    const profileCategoryReadonly = document.getElementById('prof-category-readonly');
+    const studentIdRow = document.getElementById('profile-student-id-row');
+    const studentIdCode = document.getElementById('profile-student-id');
+    const memberSinceEl = document.getElementById('profile-member-since');
+    const downloadIdBtn = document.getElementById('profile-download-id');
+    const statCourses = document.getElementById('profile-stat-courses');
+    const statLessons = document.getElementById('profile-stat-lessons');
+    const statCerts = document.getElementById('profile-stat-certs');
+
     if (profileName) profileName.textContent = displayName;
+    if (profileEmailText) profileEmailText.textContent = user?.email || 'Not signed in';
     if (profileRole) profileRole.textContent = roleLabel;
-    if (profileAvatar) profileAvatar.textContent = initials;
-    if (profileDisability) profileDisability.textContent = user ? user.disability : 'Accessibility needs not set';
+    if (profileAvatar && profileAvatarImg) {
+        if (user?.profilePhotoUrl) {
+            profileAvatarImg.src = user.profilePhotoUrl;
+            profileAvatarImg.hidden = false;
+            profileAvatar.hidden = true;
+        } else {
+            profileAvatarImg.hidden = true;
+            profileAvatarImg.removeAttribute('src');
+            profileAvatar.hidden = false;
+            profileAvatar.textContent = initials;
+        }
+    }
+    if (profilePhotoRemove) profilePhotoRemove.hidden = !(user && user.profilePhotoUrl);
+    if (profileDisability) profileDisability.textContent = user ? `${user.disability}${user.role === 'Student' && user.studentCategory ? ` · Cat ${user.studentCategory}` : ''}` : 'Accessibility needs not set';
     if (profileNameInput) profileNameInput.value = user?.fullName || '';
     if (profileEmailInput) profileEmailInput.value = user?.email || '';
+    if (profilePhoneInput) profilePhoneInput.value = user?.phoneNumber || '';
+    if (profileDisabilitySelect && user?.disabilityValue !== undefined) profileDisabilitySelect.value = String(user.disabilityValue);
+    if (profileCategoryWrap) profileCategoryWrap.hidden = !user || user.role !== 'Student';
+    if (profileCategoryReadonly && user?.studentCategory) profileCategoryReadonly.textContent = `Category ${user.studentCategory}`;
+    if (studentIdRow) studentIdRow.hidden = !user || user.role !== 'Student';
+    if (studentIdCode && user?.studentId) studentIdCode.textContent = user.studentId;
+    if (downloadIdBtn) downloadIdBtn.hidden = !user || user.role !== 'Student';
+    if (memberSinceEl) {
+        memberSinceEl.textContent = user?.createdAtUtc
+            ? new Date(user.createdAtUtc).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
+            : '—';
+    }
+    if (statCourses) statCourses.textContent = String(user?.enrolledCourseCount ?? 0);
+    if (statLessons) statLessons.textContent = String(user?.completedLessonsCount ?? 0);
+    if (statCerts) statCerts.textContent = String(user?.earnedCertificateCount ?? 0);
 
     const personalized = document.getElementById('home-personalized');
     if (personalized) personalized.hidden = !user;
@@ -586,7 +799,11 @@ function applyCurrentAccount(user) {
 
     const accountLink = document.getElementById('account-nav-link');
     if (accountLink) {
-        accountLink.textContent = initials;
+        if (user?.profilePhotoUrl) {
+            accountLink.innerHTML = `<img src="${lmsEscape(user.profilePhotoUrl)}" alt="${lmsEscape(displayName)}" style="width:100%;height:100%;object-fit:cover;border-radius:50%;" />`;
+        } else {
+            accountLink.textContent = initials;
+        }
         accountLink.setAttribute('aria-label', user ? `${displayName} · My account` : 'Sign in');
         accountLink.title = user ? `${displayName} · My account` : 'Sign in';
         accountLink.href = user ? '/Account/Profile' : '/Account/Login';
@@ -615,11 +832,25 @@ function applyCurrentAccount(user) {
     }
 
     navigateToScreen('screen-landing');
-    const requestedScreen = window.location.hash.slice(1);
-    if (user && requestedScreen === 'support') navigateToScreen('screen-support');
-    else if (user && requestedScreen.startsWith('screen-') &&
-        document.getElementById(requestedScreen)?.classList.contains('screen-view')) {
-        navigateToScreen(requestedScreen);
+    const applyHashScreen = () => {
+        const requestedScreen = window.location.hash.slice(1);
+        if (requestedScreen === 'support' && user) navigateToScreen('screen-support');
+        else if (requestedScreen === 'screen-resources' || requestedScreen === 'screen-accessibility-settings' || requestedScreen === 'screen-tts-reader' || requestedScreen === 'screen-login') {
+            navigateToScreen(requestedScreen);
+        } else if (user && requestedScreen.startsWith('screen-') &&
+            document.getElementById(requestedScreen)?.classList.contains('screen-view')) {
+            navigateToScreen(requestedScreen);
+        }
+    };
+    applyHashScreen();
+    if (!window.__sadacharHashBound) {
+        window.__sadacharHashBound = true;
+        window.addEventListener('hashchange', () => {
+            const hash = window.location.hash.slice(1);
+            if (hash.startsWith('screen-') && document.getElementById(hash)?.classList.contains('screen-view')) {
+                navigateToScreen(hash);
+            }
+        });
     }
 }
 
@@ -1281,17 +1512,48 @@ let lmsPageCount = 1;
 let activeLesson = null;
 let activeVideo = null;
 let learningTimer = null;
+let learningTickStartedAt = null;
+let activeYouTubeWatchStart = null;
 let preferenceSaveTimer = null;
 let lmsControlsReady = false;
 
 const lmsEscape = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
-function stopLearningTimer() { if (learningTimer) clearInterval(learningTimer); learningTimer = null; }
+function lmsFlushLearningTime(useKeepalive = false) {
+    if (!activeLesson || !learningTickStartedAt || AccessEdState.currentUser?.role !== 'Student') return;
+    const elapsedSeconds = Math.round((Date.now() - learningTickStartedAt) / 1000);
+    learningTickStartedAt = document.hidden ? null : Date.now();
+    if (elapsedSeconds < 2) return;
+    const payload = JSON.stringify({
+        lessonId: activeLesson.id,
+        type: activeVideo ? 'video' : 'lesson',
+        progressSeconds: Math.min(86400, elapsedSeconds),
+        mediaPositionSeconds: activeVideo ? Math.floor(activeVideo.currentTime || 0) : null,
+        isCompleted: false
+    });
+    if (useKeepalive && lmsCsrfToken) {
+        fetch('/api/learning/activities', {
+            method: 'POST',
+            credentials: 'same-origin',
+            keepalive: true,
+            headers: { 'Content-Type': 'application/json', RequestVerificationToken: lmsCsrfToken },
+            body: payload
+        }).catch(() => {});
+        return;
+    }
+    lmsJson('/api/learning/activities', { method: 'POST', body: payload })
+        .then(() => lmsLoadDashboard().catch(() => {}))
+        .catch(console.error);
+}
+function stopLearningTimer(useKeepalive = false) {
+    lmsFlushLearningTime(useKeepalive);
+    if (learningTimer) clearInterval(learningTimer);
+    learningTimer = null;
+    learningTickStartedAt = null;
+}
 function startLearningTimer() {
-    if (learningTimer || !activeLesson || activeLesson.isCompleted || document.hidden || (activeVideo && activeVideo.paused)) return;
-    learningTimer = setInterval(() => lmsJson('/api/learning/activities', { method: 'POST', body: JSON.stringify({
-        lessonId: activeLesson.id, type: activeVideo ? 'video' : 'lesson', progressSeconds: 30,
-        mediaPositionSeconds: activeVideo ? Math.floor(activeVideo.currentTime) : null, isCompleted: false
-    }) }).catch(console.error), 30000);
+    if (learningTimer || !activeLesson || document.hidden || (activeVideo && activeVideo.paused)) return;
+    learningTickStartedAt = Date.now();
+    learningTimer = setInterval(() => lmsFlushLearningTime(false), 15000);
 }
 const lmsFetch = async (url, options = {}) => {
     const method = (options.method || 'GET').toUpperCase();
@@ -1377,12 +1639,22 @@ async function lmsLoadDashboard() {
     const assessmentCount = document.getElementById('stat-assessments'); if (assessmentCount) assessmentCount.textContent = stats.upcomingAssessments;
     const weekly = document.getElementById('weekly-activity');
     if (weekly) {
-        const activityByDate = new Map(data.weeklyActivity.map(item => [item.date.slice(0, 10), item.seconds]));
+        const activityByDate = new Map(data.weeklyActivity.map(item => [item.date.slice(0, 10), item]));
         const days = Array.from({ length: 7 }, (_, index) => { const day = new Date(); day.setHours(0, 0, 0, 0); day.setDate(day.getDate() - 6 + index); return day; });
-        const values = days.map(day => activityByDate.get(day.toISOString().slice(0, 10)) || 0);
-        const maxSeconds = Math.max(1, ...values);
-        weekly.innerHTML = days.map((day, index) => `<div class="weekly-activity-row"><span>${day.toLocaleDateString([], { weekday: 'short' })}</span><progress max="${maxSeconds}" value="${values[index]}" aria-label="${day.toLocaleDateString()}: ${Math.round(values[index] / 60)} minutes"></progress><span>${Math.round(values[index] / 60)} min</span></div>`).join('');
-        document.getElementById('weekly-total').textContent = `${Math.round(values.reduce((a, b) => a + b, 0) / 60)} minutes this week`;
+        const toLocalDateKey = day => `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`;
+        const entries = days.map(day => activityByDate.get(toLocalDateKey(day)) || { seconds: 0, performanceScore: 0, completedItems: 0, averageQuizScore: null });
+        const formatMin = sec => sec <= 0 ? 0 : Math.max(1, Math.round(sec / 60));
+        const totalSec = entries.reduce((a, b) => a + (b.seconds || 0), 0);
+        const activePerfs = entries.filter(e => (e.performanceScore || 0) > 0);
+        const avgPerf = activePerfs.length ? Math.round(activePerfs.reduce((a, b) => a + b.performanceScore, 0) / activePerfs.length) : 0;
+        weekly.innerHTML = days.map((day, index) => {
+            const entry = entries[index];
+            const perf = entry.performanceScore || 0;
+            const mins = formatMin(entry.seconds || 0);
+            const extra = entry.averageQuizScore != null ? ` · Quiz ${entry.averageQuizScore}%` : '';
+            return `<div class="weekly-activity-row"><span>${day.toLocaleDateString([], { weekday: 'short' })}</span><progress max="100" value="${perf}" aria-label="${day.toLocaleDateString()}: ${perf}% performance, ${mins} minutes"></progress><span>${perf}% · ${mins} min${extra}</span></div>`;
+        }).join('');
+        document.getElementById('weekly-total').textContent = `${avgPerf}% avg performance · ${formatMin(totalSec)} min this week`;
     }
     const recommendations = document.getElementById('learning-recommendations');
     if (recommendations) {
@@ -1445,6 +1717,88 @@ async function lmsLoadProfile() {
     host.innerHTML = items.length ? items.map(item => `<p>${lmsEscape(item.title)} · ${lmsEscape(item.type)}${item.fileUrl ? ` · <a href="${lmsEscape(item.fileUrl)}">Open</a>` : ''}</p>`).join('') : '<p class="text-muted">No saved learning items yet.</p>';
 }
 
+function lmsExtractYouTubeId(url) {
+    if (typeof url !== 'string' || !url.trim()) return null;
+    const match = url.match(/(?:youtube\.com\/(?:watch\?(?:.*&)?v=|embed\/|shorts\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/i);
+    return match ? match[1] : null;
+}
+
+function lmsGetCuratedYouTubeUrl(subject, title) {
+    const key = `${subject || ''} ${title || ''}`.toLowerCase();
+    if (key.includes('data structure') || key.includes('algorithm') || key.includes('linked list')) return 'https://www.youtube.com/watch?v=RBSGKlAvoiM';
+    if (key.includes('database') || key.includes('sql') || key.includes('normali')) return 'https://www.youtube.com/watch?v=HXV3zeQKqGY';
+    if (key.includes('web') || key.includes('html') || key.includes('css') || key.includes('wcag')) return 'https://www.youtube.com/watch?v=e2nkq3h1P68';
+    if (key.includes('digital') || key.includes('assistive') || key.includes('screen reader')) return 'https://www.youtube.com/watch?v=3f31oufqFSM';
+    if (key.includes('communication') || key.includes('english')) return 'https://www.youtube.com/watch?v=HAnw168huqA';
+    if (key.includes('math') || key.includes('ganita')) return 'https://www.youtube.com/watch?v=9G0m3w4y8Yk';
+    if (key.includes('science') || key.includes('curiosity') || key.includes('exploration')) return 'https://www.youtube.com/watch?v=2X4Q9uK6iE0';
+    return 'https://www.youtube.com/watch?v=RBSGKlAvoiM';
+}
+
+function lmsOpenYouTubePreview(url, title) {
+    const ytId = lmsExtractYouTubeId(url);
+    const dialog = document.getElementById('resource-preview-dialog');
+    const content = document.getElementById('resource-preview-content');
+    if (!ytId || !dialog || !content) {
+        window.open(url, '_blank', 'noopener,noreferrer');
+        return;
+    }
+    document.getElementById('resource-preview-heading').textContent = title || 'YouTube Video Lecture';
+    const descEl = document.getElementById('resource-preview-description');
+    if (descEl) descEl.textContent = 'Watch directly here or open on YouTube in a new tab.';
+    content.innerHTML = `<iframe class="yt-embed-frame" src="https://www.youtube.com/embed/${ytId}?autoplay=1" title="${lmsEscape(title || 'YouTube lecture')}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>`;
+    if (typeof dialog.showModal === 'function') {
+        activeYouTubeWatchStart = Date.now();
+        dialog.dataset.ytTitle = title || 'YouTube Video Lecture';
+        dialog.showModal();
+    }
+    else window.open(url, '_blank', 'noopener,noreferrer');
+}
+
+function lmsGetLocalCourseFlags() {
+    try { return JSON.parse(localStorage.getItem('sadachar_course_flags') || '{}'); }
+    catch { return {}; }
+}
+
+function lmsSetLocalCourseFlag(courseId, key, value) {
+    const flags = lmsGetLocalCourseFlags();
+    flags[courseId] = { ...(flags[courseId] || {}), [key]: value };
+    localStorage.setItem('sadachar_course_flags', JSON.stringify(flags));
+}
+
+function lmsGetLocalResourceFlags() {
+    try { return JSON.parse(localStorage.getItem('sadachar_resource_flags') || '{}'); }
+    catch { return {}; }
+}
+
+function lmsSetLocalResourceFlag(resourceId, key, value) {
+    const flags = lmsGetLocalResourceFlags();
+    flags[resourceId] = { ...(flags[resourceId] || {}), [key]: value };
+    localStorage.setItem('sadachar_resource_flags', JSON.stringify(flags));
+}
+
+function lmsGetCourseVisual(subject, index) {
+    const key = (subject || '').toLowerCase();
+    const palettes = [
+        'linear-gradient(135deg, #dff4ff 0%, #c7e6ff 100%)',
+        'linear-gradient(135deg, #e5f7ef 0%, #c8eedc 100%)',
+        'linear-gradient(135deg, #f3ecff 0%, #e1d4ff 100%)',
+        'linear-gradient(135deg, #fff3e1 0%, #ffe0b5 100%)',
+        'linear-gradient(135deg, #ffe8ef 0%, #ffd0df 100%)'
+    ];
+    let icon = `<svg class="edu-thumb-art" viewBox="0 0 80 80" aria-hidden="true"><rect x="10" y="16" width="60" height="42" rx="8" fill="#4f46e5"/><rect x="16" y="22" width="48" height="26" rx="4" fill="#fff"/><path d="M26 32h28M26 39h18" stroke="#6366f1" stroke-width="3" stroke-linecap="round"/><rect x="28" y="60" width="24" height="5" rx="2.5" fill="#312e81"/></svg>`;
+    if (key.includes('data') && key.includes('base')) {
+        icon = `<svg class="edu-thumb-art" viewBox="0 0 80 80" aria-hidden="true"><ellipse cx="40" cy="22" rx="22" ry="8" fill="#0d9488"/><path d="M18 22v16c0 4.4 9.8 8 22 8s22-3.6 22-8V22" fill="#14b8a6"/><path d="M18 38v16c0 4.4 9.8 8 22 8s22-3.6 22-8V38" fill="#0f766e"/><ellipse cx="40" cy="22" rx="22" ry="8" fill="#5eead4"/></svg>`;
+    } else if (key.includes('comm')) {
+        icon = `<svg class="edu-thumb-art" viewBox="0 0 80 80" aria-hidden="true"><rect x="12" y="16" width="42" height="28" rx="9" fill="#eb5e45"/><path d="M22 44v9l10-9" fill="#eb5e45"/><rect x="30" y="34" width="38" height="24" rx="8" fill="#fbbf24"/><circle cx="42" cy="46" r="2.5" fill="#29243f"/><circle cx="49" cy="46" r="2.5" fill="#29243f"/><circle cx="56" cy="46" r="2.5" fill="#29243f"/></svg>`;
+    } else if (key.includes('web')) {
+        icon = `<svg class="edu-thumb-art" viewBox="0 0 80 80" aria-hidden="true"><rect x="10" y="14" width="60" height="48" rx="8" fill="#7c3aed"/><rect x="10" y="14" width="60" height="12" rx="4" fill="#5b21b6"/><circle cx="18" cy="20" r="2.2" fill="#f87171"/><circle cx="25" cy="20" r="2.2" fill="#fbbf24"/><circle cx="32" cy="20" r="2.2" fill="#34d399"/><path d="M27 36l-7 7 7 7M53 36l7 7-7 7M43 34l-6 18" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>`;
+    } else if (key.includes('digital')) {
+        icon = `<svg class="edu-thumb-art" viewBox="0 0 80 80" aria-hidden="true"><circle cx="40" cy="40" r="24" fill="#2563eb"/><path d="M24 40h32M40 16c7 7 7 41 0 48M40 16c-7 7-7 41 0 48" stroke="#bfdbfe" stroke-width="2.5" fill="none"/></svg>`;
+    }
+    return { bg: palettes[index % palettes.length], icon };
+}
+
 async function lmsLoadCourses() {
     const role = AccessEdState.currentUser?.role || 'Guest';
     const query = new URLSearchParams();
@@ -1454,42 +1808,156 @@ async function lmsLoadCourses() {
     const enrollment = document.getElementById('course-enrollment')?.value;
     if (search) query.set('q', search);
     if (subject) query.set('subject', subject);
-    if (enrollment && role === 'Student') query.set('enrollment', enrollment);
-    const courses = await lmsJson(`/api/learning/courses?${query}`);
+    if (enrollment && role === 'Student' && ['enrolled', 'available'].includes(enrollment)) query.set('enrollment', enrollment);
+    const allCourses = await lmsJson(`/api/learning/courses?${query}`);
+    const localFlags = lmsGetLocalCourseFlags();
+
+    // Populate Left Sidebar Category list (only when not narrowed by subject so counts stay visible)
+    const categoryHost = document.getElementById('course-category-sidebar');
+    if (categoryHost && (!subject || categoryHost.dataset.populated !== 'true')) {
+        const allForCounts = subject ? await lmsJson('/api/learning/courses' + (role === 'Guest' ? '?publicOnly=true' : '')) : allCourses;
+        const subjectMap = new Map();
+        for (const c of allForCounts) {
+            const subj = c.subject || 'General';
+            subjectMap.set(subj, (subjectMap.get(subj) || 0) + 1);
+        }
+        categoryHost.innerHTML = `
+            <div class="edu-filter-option ${!subject ? 'is-selected' : ''}" data-subject-filter="">
+                <label><input type="radio" name="edu-subject" value="" ${!subject ? 'checked' : ''}> All Subjects</label>
+                <span class="edu-filter-count">(${allForCounts.length})</span>
+            </div>` +
+            [...subjectMap.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([subj, count]) => `
+            <div class="edu-filter-option ${subject === subj ? 'is-selected' : ''}" data-subject-filter="${lmsEscape(subj)}">
+                <label><input type="radio" name="edu-subject" value="${lmsEscape(subj)}" ${subject === subj ? 'checked' : ''}> ${lmsEscape(subj)}</label>
+                <span class="edu-filter-count">(${count})</span>
+            </div>`).join('');
+        categoryHost.dataset.populated = 'true';
+        categoryHost.querySelectorAll('input[name="edu-subject"]').forEach(radio => {
+            radio.addEventListener('change', () => {
+                const input = document.getElementById('course-subject');
+                if (input) input.value = radio.value;
+                categoryHost.querySelectorAll('.edu-filter-option').forEach(opt => opt.classList.toggle('is-selected', opt.dataset.subjectFilter === radio.value));
+                lmsLoadCourses();
+            });
+        });
+    }
+
+    // Apply read / saved client filters and sorting
+    let courses = allCourses.map(c => {
+        const local = localFlags[c.id] || {};
+        return {
+            ...c,
+            isMarkedRead: Boolean(c.isMarkedRead || local.read),
+            isBookmarked: Boolean(c.isBookmarked || local.saved)
+        };
+    });
+
+    if (enrollment === 'read') courses = courses.filter(c => c.isMarkedRead);
+    else if (enrollment === 'saved') courses = courses.filter(c => c.isBookmarked);
+
+    const sortMode = document.getElementById('course-sort')?.value || 'title';
+    if (sortMode === 'lessons') courses.sort((a, b) => (b.lessons?.length || 0) - (a.lessons?.length || 0));
+    else if (sortMode === 'enrolled') courses.sort((a, b) => Number(b.isEnrolled) - Number(a.isEnrolled) || a.title.localeCompare(b.title));
+    else courses.sort((a, b) => a.title.localeCompare(b.title));
+
     const host = document.getElementById('available-courses-list');
     if (!host) return;
     const enrollmentFilter = document.getElementById('course-enrollment-filter-wrap');
-    if (enrollmentFilter) enrollmentFilter.hidden = role !== 'Student';
+    if (enrollmentFilter) enrollmentFilter.hidden = role === 'Admin' || role === 'Teacher' ? false : false;
     const resultCount = document.getElementById('course-results-count');
-    if (resultCount) resultCount.textContent = `${courses.length} course${courses.length === 1 ? '' : 's'}`;
-    host.innerHTML = courses.length ? courses.map(course => {
-        const lessonList = course.lessons.length
-            ? `<ul class="learning-lesson-preview">${course.lessons.map(lesson => `
-                <li>
-                    <button type="button" class="course-secondary" data-open-lesson="${lesson.id}">
-                        ${lesson.videoUrl ? '▶ Video · ' : '• Lesson · '}${lmsEscape(lesson.title)}
-                        ${lesson.durationMinutes ? `<small class="d-block text-muted">${lesson.durationMinutes} min</small>` : ''}
+    if (resultCount) resultCount.innerHTML = `We found <span>${courses.length}</span> course${courses.length === 1 ? '' : 's'} for you`;
+
+    host.innerHTML = courses.length ? courses.map((course, idx) => {
+        const visual = lmsGetCourseVisual(course.subject, idx);
+        const courseYouTube = course.lessons?.find(l => lmsExtractYouTubeId(l.videoUrl))?.videoUrl || lmsGetCuratedYouTubeUrl(course.subject, course.title);
+        const canOpenLessons = (role === 'Student' && course.isEnrolled) || ['Admin', 'Teacher'].includes(role);
+        const lessonItemsHtml = course.lessons.length
+            ? course.lessons.map(lesson => {
+                const lessonVideo = lesson.videoUrl || lmsGetCuratedYouTubeUrl(course.subject, lesson.title);
+                const isYt = Boolean(lmsExtractYouTubeId(lessonVideo));
+                return `<div class="edu-course-lesson-item">
+                    <span>${lmsEscape(lesson.title)}${lesson.durationMinutes ? ` <small class="text-muted">(${lesson.durationMinutes} min)</small>` : ''}</span>
+                    <span class="d-inline-flex gap-1">
+                        ${canOpenLessons ? `<button type="button" class="edu-action-btn" style="min-height:1.75rem;padding:0.15rem 0.5rem;" data-open-lesson="${lesson.id}">Open</button>` : ''}
+                        <a class="edu-action-btn is-youtube" style="min-height:1.75rem;padding:0.15rem 0.5rem;" href="${lmsEscape(lessonVideo)}" target="_blank" rel="noopener noreferrer"><i class="bi bi-youtube" aria-hidden="true"></i> ${isYt ? 'YouTube' : 'Video'}</a>
+                    </span>
+                </div>`;
+            }).join('')
+            : '<p class="small text-muted mb-0">No lessons published yet — watch the curated YouTube lecture below.</p>';
+
+        const primaryAction = canOpenLessons && course.lessons.length
+            ? `<button type="button" class="edu-action-btn is-primary" data-open-lesson="${course.lessons[0].id}">Open Course <i class="bi bi-arrow-right" aria-hidden="true"></i></button>`
+            : role === 'Student' && !course.isEnrolled
+                ? `<button type="button" class="edu-action-btn is-primary" data-enroll-course="${course.id}">Enroll &amp; Open <i class="bi bi-arrow-right" aria-hidden="true"></i></button>`
+                : role === 'Guest'
+                    ? `<a class="edu-action-btn is-primary" href="/Account/Login">Sign in to Enroll <i class="bi bi-arrow-right" aria-hidden="true"></i></a>`
+                    : `<button type="button" class="edu-action-btn is-primary" data-watch-course-yt="${lmsEscape(courseYouTube)}" data-watch-title="${lmsEscape(course.title)}">Watch Lecture <i class="bi bi-play-fill" aria-hidden="true"></i></button>`;
+
+        return `<article class="edu-course-card" data-course-id="${course.id}">
+            <div class="edu-course-thumb" style="background: ${visual.bg};">
+                <span class="edu-thumb-badge">${course.isEnrolled && role === 'Student' ? '✓ Enrolled' : lmsEscape(course.subject || 'Course')}</span>
+                ${visual.icon}
+                <a class="edu-thumb-youtube-pill" href="${lmsEscape(courseYouTube)}" target="_blank" rel="noopener noreferrer" aria-label="Watch YouTube lecture for ${lmsEscape(course.title)}">
+                    <i class="bi bi-youtube" aria-hidden="true"></i> YouTube
+                </a>
+            </div>
+            <div class="edu-course-body">
+                <div class="edu-course-meta">
+                    <span class="edu-lessons-tag"><i class="bi bi-play-circle text-primary" aria-hidden="true"></i> ${course.lessons.length}x Lesson${course.lessons.length === 1 ? '' : 's'}</span>
+                    <span class="edu-subject-pill">${lmsEscape(course.subject || 'General')}</span>
+                    <span class="edu-subject-pill">${lmsEscape(course.targetClass || 'All Classes')}</span>
+                </div>
+                <h3 class="edu-course-title">${lmsEscape(course.title)}</h3>
+                <p class="edu-course-desc">${lmsEscape(course.description || 'Open this course to start learning with accessible lessons and videos.')}</p>
+                <div class="edu-course-author-row">
+                    <span class="edu-course-author"><span class="edu-author-dot" aria-hidden="true">SF</span> Sadachar Faculty</span>
+                    <span class="small text-muted fw-semibold">${course.isMarkedRead ? '<span class="text-success">✓ Read</span>' : 'WCAG 2.2 AA'}</span>
+                </div>
+                <details class="edu-course-lessons-box">
+                    <summary>Lessons &amp; YouTube Links (${course.lessons.length})</summary>
+                    <div class="mt-2">${lessonItemsHtml}</div>
+                </details>
+                ${['Admin', 'Teacher'].includes(role) ? `<div class="d-flex gap-2 mt-1"><button class="edu-action-btn" data-edit-course="${course.id}">Edit</button>${role === 'Admin' ? `<button class="edu-action-btn" data-delete-course="${course.id}">Delete</button>` : ''}</div>` : ''}
+                <div class="edu-course-actions-footer">
+                    <button type="button" class="edu-action-btn ${course.isMarkedRead ? 'is-active-read' : ''}" data-course-mark-read="${course.id}" aria-pressed="${course.isMarkedRead}">
+                        <i class="bi ${course.isMarkedRead ? 'bi-check-circle-fill' : 'bi-check2-circle'}" aria-hidden="true"></i> ${course.isMarkedRead ? 'Marked as Read' : 'Mark as Read'}
                     </button>
-                </li>`).join('')}</ul>`
-            : '<p class="text-muted mb-0">No lessons have been published for this course.</p>';
-        const canOpenLessons = role === 'Student' && course.isEnrolled;
-        return `<article class="col-md-6 col-lg-4" data-course-id="${course.id}">
-            <div class="accessed-card learning-course-card h-100">
-                <span class="status-chip audio-badge">${lmsEscape(course.subject || 'Learning')}${course.isEnrolled && role === 'Student' ? ' · Enrolled' : ''}</span>
-                <h3 class="h5 fw-bold mt-3">${lmsEscape(course.title)}</h3>
-                <p>${lmsEscape(course.description || 'Open this course to start learning.')}</p>
-                <p class="small text-muted">${course.lessons.length} lesson${course.lessons.length === 1 ? '' : 's'}</p>
-                ${canOpenLessons ? lessonList : role === 'Student'
-                    ? `<button class="hero-cta" data-enroll-course="${course.id}">Enroll to open lessons</button>`
-                    : role === 'Guest'
-                        ? `<a class="course-secondary learning-card-action" href="/Account/Login">Sign in to open videos and lessons</a>
-                           <ul class="learning-lesson-preview">${course.lessons.map(lesson => `<li>${lesson.videoUrl ? '▶ ' : ''}${lmsEscape(lesson.title)}</li>`).join('')}</ul>`
-                        : lessonList}
-                ${['Admin', 'Teacher'].includes(role) ? `<div class="mt-2"><button class="course-secondary" data-edit-course="${course.id}">Edit</button>${role === 'Admin' ? `<button class="course-secondary ms-2" data-delete-course="${course.id}">Delete</button>` : ''}</div>` : ''}
+                    <button type="button" class="edu-action-btn ${course.isBookmarked ? 'is-active-save' : ''}" data-course-bookmark="${course.id}" aria-pressed="${course.isBookmarked}">
+                        <i class="bi ${course.isBookmarked ? 'bi-bookmark-fill' : 'bi-bookmark'}" aria-hidden="true"></i> ${course.isBookmarked ? 'Saved' : 'Save'}
+                    </button>
+                    <button type="button" class="edu-action-btn is-youtube" data-watch-course-yt="${lmsEscape(courseYouTube)}" data-watch-title="${lmsEscape(course.title)}" title="Watch YouTube Lecture">
+                        <i class="bi bi-youtube" aria-hidden="true"></i> Video
+                    </button>
+                    ${primaryAction}
+                </div>
             </div>
         </article>`;
     }).join('') : '<p class="text-muted">No published courses match these filters.</p>';
+
     host.querySelectorAll('[data-open-lesson]').forEach(button => button.addEventListener('click', () => lmsOpenLesson(button.dataset.openLesson)));
+    host.querySelectorAll('[data-watch-course-yt]').forEach(button => button.addEventListener('click', () => lmsOpenYouTubePreview(button.dataset.watchCourseYt, button.dataset.watchTitle)));
+    host.querySelectorAll('[data-course-mark-read]').forEach(button => button.addEventListener('click', async () => {
+        const courseId = button.dataset.courseMarkRead;
+        if (role === 'Student') {
+            try { await lmsJson(`/api/learning/courses/${courseId}/mark-read`, { method: 'POST' }); await lmsLoadCourses(); }
+            catch (error) { alert(error.message); }
+        } else {
+            const current = button.getAttribute('aria-pressed') === 'true';
+            lmsSetLocalCourseFlag(courseId, 'read', !current);
+            await lmsLoadCourses();
+        }
+    }));
+    host.querySelectorAll('[data-course-bookmark]').forEach(button => button.addEventListener('click', async () => {
+        const courseId = button.dataset.courseBookmark;
+        if (role === 'Student') {
+            try { await lmsJson(`/api/learning/courses/${courseId}/bookmark`, { method: 'POST' }); await lmsLoadCourses(); }
+            catch (error) { alert(error.message); }
+        } else {
+            const current = button.getAttribute('aria-pressed') === 'true';
+            lmsSetLocalCourseFlag(courseId, 'saved', !current);
+            await lmsLoadCourses();
+        }
+    }));
     host.querySelectorAll('[data-enroll-course]').forEach(button => button.addEventListener('click', async () => {
         try { await lmsJson(`/api/learning/courses/${button.dataset.enrollCourse}/enroll`, { method: 'POST' }); await Promise.all([lmsLoadCourses(), lmsLoadDashboard()]); }
         catch (error) { alert(error.message); }
@@ -1509,40 +1977,40 @@ async function lmsLoadCourses() {
     }));
     for (const course of courses.filter(c => c.isEnrolled)) {
         const quizzes = await lmsJson(`/api/learning/courses/${course.id}/quizzes`);
-        const courseCard = host.querySelector('article[data-course-id="' + course.id + '"] .accessed-card');
-        if (courseCard && quizzes.length) {
-            const quizList = document.createElement('div'); quizList.className = 'mt-3';
+        const courseBody = host.querySelector('article[data-course-id="' + course.id + '"] .edu-course-body');
+        if (courseBody && quizzes.length) {
+            const quizList = document.createElement('div'); quizList.className = 'd-flex flex-wrap gap-1 mt-1';
             for (const quiz of quizzes) {
-                const button = document.createElement('button'); button.className = 'course-secondary me-2'; button.textContent = `${quiz.title} (${quiz.attempts} attempts)`;
+                const button = document.createElement('button'); button.className = 'edu-action-btn'; button.textContent = `${quiz.title} (${quiz.attempts} attempts)`;
                 button.addEventListener('click', () => lmsStartQuiz(quiz.id)); quizList.append(button);
             }
-            courseCard.append(quizList);
+            courseBody.insertBefore(quizList, courseBody.querySelector('.edu-course-actions-footer'));
         }
     }
     if (['Admin', 'Teacher'].includes(role)) {
         for (const course of courses) {
-            const card = host.querySelector('article[data-course-id="' + course.id + '"] .accessed-card');
-            if (!card || !course.lessons.length) continue;
-            const editor = document.createElement('div'); editor.className = 'mt-3';
+            const cardBody = host.querySelector('article[data-course-id="' + course.id + '"] .edu-course-body');
+            if (!cardBody || !course.lessons.length) continue;
+            const editor = document.createElement('div'); editor.className = 'd-flex flex-wrap gap-1 mt-1';
             for (const lesson of course.lessons) {
-                const open = document.createElement('button'); open.className = 'course-secondary me-1'; open.textContent = `Open: ${lesson.title}`; open.addEventListener('click', () => lmsOpenLesson(lesson.id)); editor.append(open);
-                const edit = document.createElement('button'); edit.className = 'course-secondary me-1'; edit.textContent = 'Edit lesson'; edit.addEventListener('click', async () => {
+                const edit = document.createElement('button'); edit.className = 'edu-action-btn'; edit.textContent = `Edit: ${lesson.title}`; edit.addEventListener('click', async () => {
                     try {
                         const current = await lmsJson(`/api/learning/lessons/${lesson.id}`);
                         const title = prompt('Lesson title', current.title); if (!title?.trim()) return;
                         const content = prompt('Lesson text', current.content); if (content === null) return;
-                        await lmsJson(`/api/learning/admin/lessons/${lesson.id}`, { method: 'PUT', body: JSON.stringify({ title, content, order: current.order, durationMinutes: current.durationMinutes, videoUrl: current.videoUrl, transcriptUrl: current.transcriptUrl }) }); await lmsLoadCourses();
+                        const videoUrl = prompt('Video / YouTube URL (optional)', current.videoUrl || '');
+                        await lmsJson(`/api/learning/admin/lessons/${lesson.id}`, { method: 'PUT', body: JSON.stringify({ title, content, order: current.order, durationMinutes: current.durationMinutes, videoUrl: videoUrl?.trim() || null, transcriptUrl: current.transcriptUrl }) }); await lmsLoadCourses();
                     } catch (error) { alert(error.message); }
                 }); editor.append(edit);
                 if (role === 'Admin') {
-                    const remove = document.createElement('button'); remove.className = 'course-secondary'; remove.textContent = 'Delete lesson'; remove.addEventListener('click', async () => {
+                    const remove = document.createElement('button'); remove.className = 'edu-action-btn'; remove.textContent = `Del: ${lesson.title}`; remove.addEventListener('click', async () => {
                         if (!confirm(`Delete ${lesson.title}?`)) return;
                         try { await lmsJson(`/api/learning/admin/lessons/${lesson.id}`, { method: 'DELETE' }); await lmsLoadCourses(); }
                         catch (error) { alert(error.message); }
                     }); editor.append(remove);
                 }
             }
-            card.append(editor);
+            cardBody.insertBefore(editor, cardBody.querySelector('.edu-course-actions-footer'));
         }
     }
     const adminPanel = document.getElementById('admin-content-panel');
@@ -1663,10 +2131,12 @@ function lmsFormatResourceDate(value) {
 
 function lmsTrackResourceActivity(resourceId, type) {
     if (AccessEdState.currentUser?.role !== 'Student') return;
+    const progressSeconds = type === 'resource-viewed' ? 60 : 30;
     lmsJson('/api/learning/activities', {
         method: 'POST',
-        body: JSON.stringify({ resourceId, type, progressSeconds: 0, isCompleted: false })
-    }).catch(error => console.error(`Resource ${type} activity could not be recorded.`, error));
+        body: JSON.stringify({ resourceId, type, progressSeconds, isCompleted: false })
+    }).then(() => lmsLoadDashboard().catch(() => {}))
+      .catch(error => console.error(`Resource ${type} activity could not be recorded.`, error));
 }
 
 async function lmsLoadResources() {
@@ -1740,30 +2210,49 @@ async function lmsLoadResources() {
     if (resultCount) resultCount.textContent = page.total === totalAvailable ? `${page.total} resource${page.total === 1 ? '' : 's'}` : `${page.total} of ${totalAvailable} resources`;
 
     if (page.items.length) {
+        const localResourceFlags = lmsGetLocalResourceFlags();
         host.innerHTML = page.items.map(resource => {
             const safeUrl = lmsSafeResourceUrl(resource.fileUrl);
             const safeTranscript = lmsSafeResourceUrl(resource.transcriptUrl);
             const safeThumbnail = lmsSafeResourceUrl(resource.thumbnailUrl);
+            const primaryYtId = lmsExtractYouTubeId(safeUrl);
+            const linkedYtUrl = primaryYtId ? safeUrl : (lmsExtractYouTubeId(safeTranscript) ? safeTranscript : lmsGetCuratedYouTubeUrl(resource.subject, resource.title));
             const isPdf = lmsIsPdfResource(safeUrl);
             const canDownload = safeUrl && lmsIsUploadedResourceUrl(safeUrl);
             const categoryName = resource.category || 'Study Materials';
             const createdAt = lmsEscape(resource.createdAtUtc || '');
+            const localRes = localResourceFlags[resource.id] || {};
+            const isCompleted = Boolean(resource.isCompleted || localRes.read);
+            const isBookmarked = Boolean(resource.isBookmarked || localRes.saved);
+
             const progress = role === 'Student' && Number(resource.progressPercent) > 0
                 ? `<div class="resource-card-status"><span>Progress</span><strong>${Number(resource.progressPercent)}%</strong></div><div class="resource-card-progress" role="progressbar" aria-label="${lmsEscape(resource.title)} progress" aria-valuenow="${Number(resource.progressPercent)}" aria-valuemin="0" aria-valuemax="100"><span style="width:${Number(resource.progressPercent)}%"></span></div>`
                 : '';
-            const actions = safeUrl
-                ? `${isPdf ? `<button class="resource-action" type="button" data-resource-preview="${resource.id}"><i class="bi bi-eye" aria-hidden="true"></i> View PDF</button>` : ''}<a class="resource-action resource-action-primary" href="${lmsEscape(safeUrl)}" target="_blank" rel="noopener noreferrer" ${role === 'Student' ? `data-resource-open="${resource.id}"` : ''}><i class="bi bi-box-arrow-up-right" aria-hidden="true"></i> Open</a>${canDownload ? `<a class="resource-action" href="${lmsEscape(safeUrl)}" download="${lmsEscape(resource.fileName || resource.title)}" ${role === 'Student' ? `data-resource-download="${resource.id}"` : ''}><i class="bi bi-download" aria-hidden="true"></i> Download</a>` : ''}`
-                : '<span class="resource-card-description">No file or learning link is attached to this resource yet.</span>';
+
+            const thumbHtml = primaryYtId
+                ? `<a class="resource-yt-thumb-wrap" href="${lmsEscape(safeUrl)}" target="_blank" rel="noopener noreferrer" data-watch-yt-modal="${lmsEscape(safeUrl)}" data-watch-yt-title="${lmsEscape(resource.title)}" aria-label="Watch YouTube video: ${lmsEscape(resource.title)}">
+                       <img src="https://img.youtube.com/vi/${primaryYtId}/hqdefault.jpg" alt="" loading="lazy">
+                       <span class="resource-yt-play-badge"><i class="bi bi-youtube" aria-hidden="true"></i> Play YouTube</span>
+                   </a>`
+                : (safeThumbnail ? `<img class="resource-card-thumbnail" src="${lmsEscape(safeThumbnail)}" alt="" loading="lazy">` : '');
+
+            const actions = primaryYtId
+                ? `<button class="resource-action resource-action-primary" type="button" data-watch-yt-modal="${lmsEscape(safeUrl)}" data-watch-yt-title="${lmsEscape(resource.title)}"><i class="bi bi-play-circle" aria-hidden="true"></i> Watch Video</button>
+                   <a class="resource-action edu-action-btn is-youtube" href="${lmsEscape(safeUrl)}" target="_blank" rel="noopener noreferrer" ${role === 'Student' ? `data-resource-open="${resource.id}"` : ''}><i class="bi bi-youtube" aria-hidden="true"></i> YouTube ↗</a>`
+                : safeUrl
+                    ? `${isPdf ? `<button class="resource-action" type="button" data-resource-preview="${resource.id}"><i class="bi bi-eye" aria-hidden="true"></i> View PDF</button>` : ''}<a class="resource-action resource-action-primary" href="${lmsEscape(safeUrl)}" target="_blank" rel="noopener noreferrer" ${role === 'Student' ? `data-resource-open="${resource.id}"` : ''}><i class="bi bi-box-arrow-up-right" aria-hidden="true"></i> Open</a>${canDownload ? `<a class="resource-action" href="${lmsEscape(safeUrl)}" download="${lmsEscape(resource.fileName || resource.title)}" ${role === 'Student' ? `data-resource-download="${resource.id}"` : ''}><i class="bi bi-download" aria-hidden="true"></i> Download</a>` : ''}<button class="resource-action edu-action-btn is-youtube" type="button" data-watch-yt-modal="${lmsEscape(linkedYtUrl)}" data-watch-yt-title="${lmsEscape(resource.title)} — YouTube Lecture"><i class="bi bi-youtube" aria-hidden="true"></i> Watch YouTube</button><a class="resource-action edu-action-btn is-youtube" href="${lmsEscape(linkedYtUrl)}" target="_blank" rel="noopener noreferrer" aria-label="Open YouTube video for ${lmsEscape(resource.title)}"><i class="bi bi-box-arrow-up-right" aria-hidden="true"></i> YouTube Link</a>`
+                    : `<button class="resource-action edu-action-btn is-youtube" type="button" data-watch-yt-modal="${lmsEscape(linkedYtUrl)}" data-watch-yt-title="${lmsEscape(resource.title)}"><i class="bi bi-youtube" aria-hidden="true"></i> Watch YouTube</button><a class="resource-action edu-action-btn is-youtube" href="${lmsEscape(linkedYtUrl)}" target="_blank" rel="noopener noreferrer">YouTube Link</a>`;
+
             return `<article class="resource-card">
-                ${safeThumbnail ? `<img class="resource-card-thumbnail" src="${lmsEscape(safeThumbnail)}" alt="" loading="lazy">` : ''}
+                ${thumbHtml}
                 <div class="resource-card-topline"><span class="resource-category-badge">${lmsEscape(categoryName)}</span>${resource.type ? `<span class="resource-type-badge">${lmsEscape(resource.type)}</span>` : ''}</div>
                 <h3>${lmsEscape(resource.title)}</h3>
                 <p class="resource-card-description">${lmsEscape(resource.description || 'No description provided.')}</p>
                 <div class="resource-card-meta"><span><i class="bi bi-book" aria-hidden="true"></i>${lmsEscape(resource.subject || 'General')}</span><time datetime="${createdAt}"><i class="bi bi-calendar3" aria-hidden="true"></i>Added ${lmsEscape(lmsFormatResourceDate(resource.createdAtUtc))}</time></div>
                 ${resource.accessibilityNotes ? `<p class="resource-card-description"><strong>Access notes:</strong> ${lmsEscape(resource.accessibilityNotes)}</p>` : ''}
                 ${progress}
-                <div class="resource-card-actions">${actions}${safeTranscript ? `<a class="resource-action" href="${lmsEscape(safeTranscript)}" target="_blank" rel="noopener noreferrer">Transcript</a>` : ''}</div>
-                ${role === 'Student' && resource.isPublished ? `<div class="resource-card-actions"><button class="course-secondary" type="button" data-resource-complete="${resource.id}" aria-pressed="${resource.isCompleted}">${resource.isCompleted ? 'Mark incomplete' : 'Mark complete'}</button><button class="course-secondary" type="button" data-bookmark-resource="${resource.id}" aria-pressed="${resource.isBookmarked}">${resource.isBookmarked ? 'Remove saved' : 'Save resource'}</button></div>` : ''}
+                <div class="resource-card-actions">${actions}${safeTranscript && !lmsExtractYouTubeId(safeTranscript) ? `<a class="resource-action" href="${lmsEscape(safeTranscript)}" target="_blank" rel="noopener noreferrer">Transcript</a>` : ''}</div>
+                ${resource.isPublished ? `<div class="resource-card-actions"><button class="edu-action-btn ${isCompleted ? 'is-active-read' : ''}" type="button" data-resource-complete="${resource.id}" aria-pressed="${isCompleted}"><i class="bi ${isCompleted ? 'bi-check-circle-fill' : 'bi-check2-circle'}" aria-hidden="true"></i> ${isCompleted ? 'Marked as Read' : 'Mark as Read'}</button><button class="edu-action-btn ${isBookmarked ? 'is-active-save' : ''}" type="button" data-bookmark-resource="${resource.id}" aria-pressed="${isBookmarked}"><i class="bi ${isBookmarked ? 'bi-bookmark-fill' : 'bi-bookmark'}" aria-hidden="true"></i> ${isBookmarked ? 'Saved' : 'Save'}</button></div>` : ''}
                 ${['Admin', 'Teacher'].includes(role) ? `<div class="resource-card-actions"><button class="course-secondary" type="button" data-edit-resource="${resource.id}">Edit</button><button class="course-secondary" type="button" data-delete-resource="${resource.id}">Delete</button></div>` : ''}
             </article>`;
         }).join('');
@@ -1777,6 +2266,10 @@ async function lmsLoadResources() {
         if (status) status.textContent = 'No resources match the selected filters.';
     }
 
+    host.querySelectorAll('[data-watch-yt-modal]').forEach(el => el.addEventListener('click', event => {
+        event.preventDefault();
+        lmsOpenYouTubePreview(el.dataset.watchYtModal, el.dataset.watchYtTitle);
+    }));
     host.querySelectorAll('[data-resource-preview]').forEach(button => button.addEventListener('click', () => {
         const resource = page.items.find(item => item.id === button.dataset.resourcePreview);
         const resourceUrl = lmsSafeResourceUrl(resource?.fileUrl);
@@ -1795,12 +2288,31 @@ async function lmsLoadResources() {
     host.querySelectorAll('[data-resource-open]').forEach(link => link.addEventListener('click', () => lmsTrackResourceActivity(link.dataset.resourceOpen, 'resource-opened')));
     host.querySelectorAll('[data-resource-download]').forEach(link => link.addEventListener('click', () => lmsTrackResourceActivity(link.dataset.resourceDownload, 'resource-downloaded')));
     host.querySelectorAll('[data-bookmark-resource]').forEach(button => button.addEventListener('click', async () => {
-        try { await lmsJson(`/api/learning/resources/${button.dataset.bookmarkResource}/bookmark`, { method: 'POST' }); await lmsLoadResources(); }
-        catch (error) { alert(error.message); }
+        const resId = button.dataset.bookmarkResource;
+        if (role === 'Student') {
+            try { await lmsJson(`/api/learning/resources/${resId}/bookmark`, { method: 'POST' }); await lmsLoadResources(); }
+            catch (error) { alert(error.message); }
+        } else {
+            const current = button.getAttribute('aria-pressed') === 'true';
+            lmsSetLocalResourceFlag(resId, 'saved', !current);
+            await lmsLoadResources();
+        }
     }));
     host.querySelectorAll('[data-resource-complete]').forEach(button => button.addEventListener('click', async () => {
-        try { await lmsJson(`/api/learning/activities`, { method: 'POST', body: JSON.stringify({ resourceId: button.dataset.resourceComplete, type: 'resource-completed', progressSeconds: 0, progressPercent: button.getAttribute('aria-pressed') === 'true' ? 0 : 100, isCompleted: button.getAttribute('aria-pressed') !== 'true' }) }); await lmsLoadResources(); }
-        catch (error) { alert(error.message); }
+        const resId = button.dataset.resourceComplete;
+        if (role === 'Student') {
+            const markingComplete = button.getAttribute('aria-pressed') !== 'true';
+            try {
+                await lmsJson(`/api/learning/activities`, { method: 'POST', body: JSON.stringify({ resourceId: resId, type: 'resource-completed', progressSeconds: markingComplete ? 180 : 0, progressPercent: markingComplete ? 100 : 0, isCompleted: markingComplete }) });
+                await lmsLoadResources();
+                await lmsLoadDashboard();
+            }
+            catch (error) { alert(error.message); }
+        } else {
+            const current = button.getAttribute('aria-pressed') === 'true';
+            lmsSetLocalResourceFlag(resId, 'read', !current);
+            await lmsLoadResources();
+        }
     }));
     host.querySelectorAll('[data-edit-resource]').forEach(button => button.addEventListener('click', async () => {
         const resource = page.items.find(item => item.id === button.dataset.editResource); if (!resource) return;
@@ -1873,8 +2385,25 @@ async function lmsOpenLesson(id) {
         media.replaceChildren();
         activeVideo = null;
         const safeVideoUrl = lmsSafeResourceUrl(lesson.videoUrl);
+        const youtubeId = lmsExtractYouTubeId(safeVideoUrl);
         const isDirectVideo = safeVideoUrl && /\.(mp4|webm|ogg)(?:$|\?)/i.test(safeVideoUrl);
-        if (isDirectVideo) {
+        if (youtubeId) {
+            const iframe = document.createElement('iframe');
+            iframe.src = `https://www.youtube.com/embed/${youtubeId}`;
+            iframe.title = `YouTube lesson video: ${lesson.title}`;
+            iframe.className = 'w-100';
+            iframe.style.height = 'min(56vh, 460px)';
+            iframe.style.border = '0';
+            iframe.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture';
+            iframe.allowFullscreen = true;
+            media.append(iframe);
+            const ytLink = document.createElement('a');
+            ytLink.href = safeVideoUrl;
+            ytLink.target = '_blank';
+            ytLink.rel = 'noopener noreferrer';
+            ytLink.textContent = 'Watch on YouTube ↗';
+            media.append(ytLink);
+        } else if (isDirectVideo) {
             const video = document.createElement('video'); video.controls = true; video.preload = 'metadata'; video.className = 'w-100'; video.src = safeVideoUrl; video.setAttribute('aria-label', `Lesson video: ${lesson.title}`);
             if (lesson.transcriptUrl && /\.vtt(?:$|\?)/i.test(lesson.transcriptUrl)) { const track = document.createElement('track'); track.kind = 'captions'; track.label = 'English captions'; track.srclang = 'en'; track.src = lmsSafeResourceUrl(lesson.transcriptUrl); video.append(track); }
             activeVideo = video;
@@ -1919,7 +2448,31 @@ function lmsSetupControls() {
     });
     const debounced = callback => { let timer; return () => { clearTimeout(timer); timer = setTimeout(callback, 250); }; };
     ['course-search', 'course-subject'].forEach(id => document.getElementById(id)?.addEventListener('input', debounced(reloadCourses)));
+    document.getElementById('edu-sidebar-search-form')?.addEventListener('submit', event => { event.preventDefault(); reloadCourses(); });
     document.getElementById('course-enrollment')?.addEventListener('change', reloadCourses);
+    document.getElementById('course-sort')?.addEventListener('change', reloadCourses);
+    document.getElementById('clear-course-filters')?.addEventListener('click', () => {
+        const s = document.getElementById('course-search'); if (s) s.value = '';
+        const sub = document.getElementById('course-subject'); if (sub) sub.value = '';
+        const enr = document.getElementById('course-enrollment'); if (enr) enr.value = '';
+        const sort = document.getElementById('course-sort'); if (sort) sort.value = 'title';
+        document.querySelectorAll('#course-category-sidebar input[name="edu-subject"]').forEach(r => { r.checked = r.value === ''; });
+        document.querySelectorAll('#course-category-sidebar .edu-filter-option').forEach(opt => opt.classList.toggle('is-selected', opt.dataset.subjectFilter === ''));
+        reloadCourses();
+    });
+    const gridBtn = document.getElementById('courses-view-grid');
+    const listBtn = document.getElementById('courses-view-list');
+    const coursesHost = document.getElementById('available-courses-list');
+    gridBtn?.addEventListener('click', () => {
+        coursesHost?.classList.remove('is-list-view');
+        gridBtn.classList.add('active'); gridBtn.setAttribute('aria-pressed', 'true');
+        listBtn?.classList.remove('active'); listBtn?.setAttribute('aria-pressed', 'false');
+    });
+    listBtn?.addEventListener('click', () => {
+        coursesHost?.classList.add('is-list-view');
+        listBtn.classList.add('active'); listBtn.setAttribute('aria-pressed', 'true');
+        gridBtn?.classList.remove('active'); gridBtn?.setAttribute('aria-pressed', 'false');
+    });
     ['resource-subject', 'resource-category', 'resource-sort'].forEach(id => document.getElementById(id)?.addEventListener('change', reloadResources));
     document.getElementById('resource-search')?.addEventListener('input', debounced(reloadResources));
     document.getElementById('resource-filters')?.addEventListener('submit', event => { event.preventDefault(); reloadResources(); });
@@ -1938,13 +2491,27 @@ function lmsSetupControls() {
             resourcePreviewDialog.close();
         }
     });
-    resourcePreviewDialog?.addEventListener('close', () => { document.getElementById('resource-preview-content').replaceChildren(); });
+    resourcePreviewDialog?.addEventListener('close', () => {
+        document.getElementById('resource-preview-content').replaceChildren();
+        if (activeYouTubeWatchStart && AccessEdState.currentUser?.role === 'Student') {
+            const watchedSeconds = Math.max(15, Math.round((Date.now() - activeYouTubeWatchStart) / 1000));
+            const ytTopic = resourcePreviewDialog.dataset.ytTitle || 'YouTube Video Lecture';
+            activeYouTubeWatchStart = null;
+            lmsJson('/api/learning/activities', {
+                method: 'POST',
+                body: JSON.stringify({ type: 'video', progressSeconds: Math.min(86400, watchedSeconds), topic: ytTopic, isCompleted: false })
+            }).then(() => lmsLoadDashboard().catch(() => {})).catch(() => {});
+        } else {
+            activeYouTubeWatchStart = null;
+        }
+    });
     document.getElementById('resources-previous')?.addEventListener('click', () => { if (lmsPage > 1) { lmsPage--; lmsLoadResources(); } });
     document.getElementById('resources-next')?.addEventListener('click', () => { if (lmsPage < lmsPageCount) { lmsPage++; lmsLoadResources(); } });
     document.addEventListener('visibilitychange', () => {
         if (!activeLesson) return;
-        if (document.hidden) stopLearningTimer(); else if (!activeLesson.isCompleted) startLearningTimer();
+        if (document.hidden) stopLearningTimer(true); else startLearningTimer();
     });
+    window.addEventListener('pagehide', () => stopLearningTimer(true));
     document.getElementById('lesson-complete')?.addEventListener('click', async event => {
         if (!activeLesson || activeLesson.isCompleted) return;
         const button = event.currentTarget; button.disabled = true;
@@ -1965,14 +2532,230 @@ function lmsSetupControls() {
     });
     document.getElementById('lesson-read-aloud')?.addEventListener('click', () => { navigateToScreen('screen-tts-reader'); window.SadacharReader?.play(); });
     document.getElementById('lesson-bookmark')?.addEventListener('click', async () => { if (!activeLesson) return; const result = await lmsJson(`/api/learning/lessons/${activeLesson.id}/bookmark`, { method: 'POST' }); activeLesson.isBookmarked = result.isBookmarked; document.getElementById('lesson-bookmark').textContent = result.isBookmarked ? 'Remove bookmark' : 'Bookmark lesson'; });
-    document.getElementById('save-profile')?.addEventListener('click', async () => {
+
+    document.querySelectorAll('[data-prof-tab]').forEach(tabBtn => tabBtn.addEventListener('click', () => {
+        const target = tabBtn.dataset.profTab;
+        document.querySelectorAll('[data-prof-tab]').forEach(btn => {
+            btn.setAttribute('aria-selected', String(btn === tabBtn));
+        });
+        ['personal', 'accessibility', 'security', 'learning'].forEach(panelKey => {
+            const panel = document.getElementById(`prof-tab-${panelKey}`);
+            if (panel) panel.hidden = panelKey !== target;
+        });
+    }));
+
+    const syncSpaPrefsControls = async () => {
+        if (!AccessEdState.currentUser) return;
+        try {
+            const prefs = await lmsJson('/api/learning/preferences');
+            const fs = document.getElementById('prof-pref-fontsize'); if (fs) fs.value = String(prefs.fontSize || 100);
+            const ff = document.getElementById('prof-pref-fontfamily'); if (ff) ff.value = prefs.fontFamily || 'default';
+            const th = document.getElementById('prof-pref-theme'); if (th) th.value = window.SadacharTheme?.normalize(prefs.theme) || 'light';
+            const ra = document.getElementById('prof-pref-readaloud'); if (ra) ra.checked = prefs.readAloud !== false;
+            const lt = document.getElementById('prof-pref-largetargets'); if (lt) lt.checked = Boolean(prefs.largeTargets);
+            const en = document.getElementById('prof-pref-emailnotif'); if (en) en.checked = prefs.emailNotifications !== false;
+            const lr = document.getElementById('prof-pref-reminders'); if (lr) lr.checked = prefs.learningReminders !== false;
+        } catch {}
+    };
+    syncSpaPrefsControls();
+
+    const photoInput = document.getElementById('prof-photo-input');
+    const photoStatus = document.getElementById('profile-photo-status');
+    const uploadSelectedPhoto = async file => {
+        if (!file) return;
+        if (!AccessEdState.currentUser) {
+            if (photoStatus) photoStatus.textContent = 'Please sign in to upload a profile photo.';
+            return;
+        }
+        const previewImg = document.getElementById('profile-avatar-img');
+        const avatarFallback = document.getElementById('profile-avatar');
+        const reader = new FileReader();
+        reader.onload = () => {
+            if (previewImg && typeof reader.result === 'string') {
+                previewImg.src = reader.result;
+                previewImg.hidden = false;
+                if (avatarFallback) avatarFallback.hidden = true;
+            }
+        };
+        reader.readAsDataURL(file);
+
+        const formData = new FormData();
+        formData.append('photo', file);
+        if (photoStatus) photoStatus.textContent = 'Uploading photo...';
+        try {
+            const res = await lmsJson('/api/account/me/photo', { method: 'POST', body: formData });
+            const updated = await lmsJson('/api/account/me');
+            AccessEdState.currentUser = updated;
+            syncAuthenticatedUserUi(updated);
+            if (photoStatus) photoStatus.textContent = res?.message || 'Profile photo updated.';
+        } catch (error) {
+            if (photoStatus) photoStatus.textContent = error.message;
+        }
+    };
+
+    document.getElementById('prof-photo-trigger')?.addEventListener('click', () => photoInput?.click());
+    document.getElementById('prof-photo-upload-btn')?.addEventListener('click', () => photoInput?.click());
+    photoInput?.addEventListener('change', () => uploadSelectedPhoto(photoInput.files?.[0]));
+
+    const dropzone = document.getElementById('prof-photo-dropzone');
+    dropzone?.addEventListener('dragover', event => { event.preventDefault(); dropzone.classList.add('is-dragover'); });
+    dropzone?.addEventListener('dragleave', () => dropzone.classList.remove('is-dragover'));
+    dropzone?.addEventListener('drop', event => {
+        event.preventDefault();
+        dropzone.classList.remove('is-dragover');
+        uploadSelectedPhoto(event.dataTransfer?.files?.[0]);
+    });
+
+    document.getElementById('prof-photo-remove')?.addEventListener('click', async () => {
+        if (!AccessEdState.currentUser) return;
+        if (photoStatus) photoStatus.textContent = 'Removing photo...';
+        try {
+            const res = await lmsJson('/api/account/me/photo', { method: 'DELETE' });
+            const updated = await lmsJson('/api/account/me');
+            AccessEdState.currentUser = updated;
+            syncAuthenticatedUserUi(updated);
+            if (photoStatus) photoStatus.textContent = res?.message || 'Profile photo removed.';
+        } catch (error) {
+            if (photoStatus) photoStatus.textContent = error.message;
+        }
+    });
+
+    document.getElementById('copy-student-id')?.addEventListener('click', async () => {
+        const sid = document.getElementById('profile-student-id')?.textContent;
+        if (!sid) return;
+        try {
+            await navigator.clipboard.writeText(sid);
+            if (photoStatus) photoStatus.textContent = `Copied Student ID: ${sid}`;
+        } catch {}
+    });
+
+    document.getElementById('profile-personal-form')?.addEventListener('submit', async event => {
+        event.preventDefault();
         const feedback = document.getElementById('profile-feedback');
-        try { await lmsJson('/api/account/me', { method: 'PUT', body: JSON.stringify({ fullName: document.getElementById('prof-name').value }) }); feedback.textContent = 'Profile saved.'; const updated = await lmsJson('/api/account/me'); AccessEdState.currentUser = updated; document.getElementById('sidebar-user-name').textContent = updated.fullName; document.getElementById('profile-display-name').textContent = updated.fullName; document.getElementById('prof-name').value = updated.fullName; }
-        catch (error) { feedback.textContent = error.message; }
+        if (!AccessEdState.currentUser) {
+            if (feedback) feedback.textContent = 'Please sign in first to update your profile.';
+            return;
+        }
+        const body = {
+            fullName: document.getElementById('prof-name').value.trim(),
+            email: document.getElementById('prof-email').value.trim(),
+            phoneNumber: document.getElementById('prof-phone')?.value.trim() || '',
+            disability: Number(document.getElementById('prof-disability')?.value ?? 0)
+        };
+        if (feedback) feedback.textContent = 'Saving changes...';
+        try {
+            const updated = await lmsJson('/api/account/me', { method: 'PUT', body: JSON.stringify(body) });
+            AccessEdState.currentUser = updated;
+            syncAuthenticatedUserUi(updated);
+            if (feedback) feedback.textContent = 'Profile changes saved to database.';
+        } catch (error) {
+            if (feedback) feedback.textContent = error.message;
+        }
+    });
+
+    document.getElementById('reset-profile')?.addEventListener('click', () => {
+        syncAuthenticatedUserUi(AccessEdState.currentUser);
+        const feedback = document.getElementById('profile-feedback');
+        if (feedback) feedback.textContent = 'Reverted unsaved edits.';
+    });
+
+    document.getElementById('save-profile-prefs')?.addEventListener('click', async () => {
+        const fb = document.getElementById('profile-prefs-feedback');
+        if (!AccessEdState.currentUser) {
+            if (fb) fb.textContent = 'Please sign in to save account preferences.';
+            return;
+        }
+        const fontSize = Number(document.getElementById('prof-pref-fontsize')?.value || 100);
+        const fontFamily = document.getElementById('prof-pref-fontfamily')?.value || 'default';
+        const theme = document.getElementById('prof-pref-theme')?.value || 'light';
+        const readAloud = Boolean(document.getElementById('prof-pref-readaloud')?.checked);
+        const largeTargets = Boolean(document.getElementById('prof-pref-largetargets')?.checked);
+        const emailNotifications = Boolean(document.getElementById('prof-pref-emailnotif')?.checked);
+        const learningReminders = Boolean(document.getElementById('prof-pref-reminders')?.checked);
+
+        Object.assign(AccessEdState.accessibility, { fontSize, fontFamily, theme, readAloud, largeTargets });
+        applyAccessibilitySettings();
+
+        try {
+            await lmsJson('/api/learning/preferences', {
+                method: 'PUT',
+                body: JSON.stringify({
+                    userId: '',
+                    fontSize,
+                    fontFamily,
+                    theme,
+                    lineSpacing: AccessEdState.accessibility.lineSpacing || 1.6,
+                    reduceMotion: Boolean(AccessEdState.accessibility.reduceMotion),
+                    underlineLinks: Boolean(AccessEdState.accessibility.underlineLinks),
+                    readAloud,
+                    largeTargets,
+                    visualAlerts: Boolean(AccessEdState.accessibility.visualAlerts),
+                    simpleLanguage: Boolean(AccessEdState.accessibility.simpleLanguage),
+                    voiceControl: Boolean(AccessEdState.accessibility.voiceControl),
+                    emailNotifications,
+                    learningReminders,
+                    grievanceUpdates: true
+                })
+            });
+            if (fb) fb.textContent = 'Accessibility preferences saved.';
+        } catch (error) {
+            if (fb) fb.textContent = error.message;
+        }
+    });
+
+    document.querySelectorAll('[data-toggle-pw]').forEach(btn => btn.addEventListener('click', () => {
+        const input = document.getElementById(btn.dataset.togglePw);
+        if (!input) return;
+        const show = input.type === 'password';
+        input.type = show ? 'text' : 'password';
+        btn.innerHTML = show ? '<i class="bi bi-eye-slash"></i>' : '<i class="bi bi-eye"></i>';
+    }));
+
+    document.getElementById('prof-new-password')?.addEventListener('input', event => {
+        const val = event.currentTarget.value || '';
+        const bar = document.getElementById('prof-pw-strength-bar');
+        const label = document.getElementById('prof-pw-strength-label');
+        let score = 0;
+        if (val.length >= 8) score++;
+        if (/\d/.test(val)) score++;
+        if (/[A-Z]/.test(val) && /[a-z]/.test(val)) score++;
+        if (/[^A-Za-z0-9]/.test(val)) score++;
+        const widths = ['0%', '28%', '55%', '80%', '100%'];
+        const colors = ['transparent', '#dc3545', '#fd7e14', '#0d6efd', '#198754'];
+        const texts = ['At least 8 characters including a number', 'Weak — add numbers/letters', 'Fair — good start', 'Strong password', 'Very strong password'];
+        if (bar) { bar.style.width = widths[score]; bar.style.backgroundColor = colors[score]; }
+        if (label) label.textContent = texts[score];
+    });
+
+    document.getElementById('profile-password-form')?.addEventListener('submit', async event => {
+        event.preventDefault();
+        const fb = document.getElementById('password-feedback');
+        if (!AccessEdState.currentUser) {
+            if (fb) fb.textContent = 'Please sign in first.';
+            return;
+        }
+        const currentPassword = document.getElementById('prof-current-password').value;
+        const newPassword = document.getElementById('prof-new-password').value;
+        const confirmPassword = document.getElementById('prof-confirm-password').value;
+        if (newPassword !== confirmPassword) {
+            if (fb) fb.textContent = 'The new passwords do not match.';
+            return;
+        }
+        if (fb) fb.textContent = 'Updating password...';
+        try {
+            const res = await lmsJson('/api/account/me/password', {
+                method: 'POST',
+                body: JSON.stringify({ currentPassword, newPassword, confirmPassword })
+            });
+            event.currentTarget.reset();
+            if (fb) fb.textContent = res?.message || 'Password updated successfully.';
+        } catch (error) {
+            if (fb) fb.textContent = error.message;
+        }
     });
     document.getElementById('admin-course-form')?.addEventListener('submit', async event => {
         event.preventDefault();
-        try { await lmsJson('/api/learning/admin/courses', { method: 'POST', body: JSON.stringify({ title: document.getElementById('new-course-title').value, subject: document.getElementById('new-course-subject').value, description: document.getElementById('new-course-description').value, isPublished: true }) }); event.target.reset(); await lmsLoadCourses(); document.getElementById('admin-form-feedback').textContent = 'Course published.'; }
+        try { await lmsJson('/api/learning/admin/courses', { method: 'POST', body: JSON.stringify({ title: document.getElementById('new-course-title').value, subject: document.getElementById('new-course-subject').value, targetClass: document.getElementById('new-course-class')?.value || 'All Classes', description: document.getElementById('new-course-description').value, isPublished: true }) }); event.target.reset(); await lmsLoadCourses(); document.getElementById('admin-form-feedback').textContent = 'Course published.'; }
         catch (error) { document.getElementById('admin-form-feedback').textContent = error.message; }
     });
     document.getElementById('admin-resource-form')?.addEventListener('submit', async event => {
@@ -1982,6 +2765,7 @@ function lmsSetupControls() {
             let uploaded = {};
             const file = document.getElementById('new-resource-file').files[0];
             const externalUrl = document.getElementById('new-resource-url').value.trim();
+            const relatedYoutubeUrl = document.getElementById('new-resource-youtube-url')?.value.trim() || null;
             if (!file && !externalUrl) {
                 feedback.textContent = 'Upload a file or enter an external learning link.';
                 return;
@@ -1995,7 +2779,7 @@ function lmsSetupControls() {
                 subject: document.getElementById('new-resource-subject').value,
                 fileUrl: uploaded.url || externalUrl || null,
                 fileName: uploaded.fileName || null,
-                transcriptUrl: null,
+                transcriptUrl: relatedYoutubeUrl,
                 courseId: null,
                 isPublished: true,
                 difficulty: 'Beginner',
@@ -2013,7 +2797,8 @@ function lmsSetupControls() {
     });
     document.getElementById('admin-lesson-form')?.addEventListener('submit', async event => {
         event.preventDefault(); const feedback = document.getElementById('admin-form-feedback');
-        try { await lmsJson(`/api/learning/admin/courses/${document.getElementById('lesson-course').value}/lessons`, { method: 'POST', body: JSON.stringify({ title: document.getElementById('lesson-title').value, content: document.getElementById('lesson-text').value, learningObjectives: document.getElementById('lesson-objectives-input').value, order: Number(document.getElementById('lesson-order').value), durationMinutes: 0 }) }); event.target.reset(); feedback.textContent = 'Lesson added.'; await lmsLoadCourses(); }
+        const videoUrl = document.getElementById('lesson-video-url')?.value.trim() || null;
+        try { await lmsJson(`/api/learning/admin/courses/${document.getElementById('lesson-course').value}/lessons`, { method: 'POST', body: JSON.stringify({ title: document.getElementById('lesson-title').value, content: document.getElementById('lesson-text').value, learningObjectives: document.getElementById('lesson-objectives-input').value, order: Number(document.getElementById('lesson-order').value), durationMinutes: 0, videoUrl }) }); event.target.reset(); feedback.textContent = 'Lesson added.'; await lmsLoadCourses(); }
         catch (error) { feedback.textContent = error.message; }
     });
     document.getElementById('admin-quiz-form')?.addEventListener('submit', async event => {

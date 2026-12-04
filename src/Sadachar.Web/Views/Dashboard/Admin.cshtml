@@ -29,3 +29,32 @@
 <section id="teacher-details" class="dashboard-card dashboard-section"><div class="dashboard-section-heading"><div><span class="dashboard-eyebrow">TEACHING TEAM</span><h2>Teacher details</h2></div></div>
     <ul class="dashboard-report-list">@foreach (var teacher in Model.TeacherDetails) { <li><div><strong>@teacher.FullName</strong><small>@teacher.Email · @teacher.AssignedStudentCount assigned student(s)</small></div><span class="dashboard-status-pill">@(teacher.IsActive ? "Active" : "Inactive")</span></li>}</ul>
 </section>
+<section id="roster" class="dashboard-card dashboard-section"><div class="dashboard-section-heading"><div><span class="dashboard-eyebrow">CATEGORY GOVERNANCE</span><h2>Student Categories (A / B / C)</h2></div></div>
+    <div class="teacher-roster-table-wrap">
+        <table class="teacher-roster-table">
+            <thead><tr><th>Student</th><th>ID</th><th>Disability</th><th>Assigned Category</th></tr></thead>
+            <tbody>
+                @foreach (var learner in Model.StudentRoster)
+                {
+                    <tr>
+                        <td><strong>@learner.FullName</strong><small class="dashboard-muted" style="display:block">@learner.Email</small></td>
+                        <td><code>@learner.StudentCode</code></td>
+                        <td><span class="profile-role-badge">@learner.Disability</span></td>
+                        <td>
+                            <form asp-action="UpdateStudentCategory" method="post" class="teacher-inline-form">
+                                <input type="hidden" name="studentId" value="@learner.StudentId" />
+                                <input type="hidden" name="returnTab" value="roster" />
+                                <select name="studentCategory" aria-label="Category for @learner.FullName">
+                                    <option value="A" selected="@(learner.StudentCategory == "A")">Category A</option>
+                                    <option value="B" selected="@(learner.StudentCategory == "B")">Category B</option>
+                                    <option value="C" selected="@(learner.StudentCategory == "C")">Category C</option>
+                                </select>
+                                <button type="submit" class="dashboard-small-button">Assign</button>
+                            </form>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</section>

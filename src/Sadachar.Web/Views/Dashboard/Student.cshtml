@@ -44,7 +44,7 @@
     </article>
     <article class="dashboard-metric">
         <span class="dashboard-metric-icon" aria-hidden="true"><svg><use href="#dashboard-icon-calendar-days"></use></svg></span>
-        <div><strong>@Model.LearningHours.ToString("0.#")</strong><span>Total learning hours</span></div>
+        <div><strong>@Model.LearningHours.ToString("0.#")</strong><span>Total learning hours · @Model.AttendanceRatePercent% attendance</span></div>
     </article>
 </section>
 
@@ -187,27 +187,67 @@
     }
 </section>
 
-<section class="dashboard-card dashboard-section" aria-labelledby="weekly-activity-heading">
+@{
+    var weeklyTotalMinutes = weeklyTotalSeconds <= 0 ? 0 : Math.Max(1, (int)Math.Round(weeklyTotalSeconds / 60d));
+    var activePerfDays = Model.WeeklyActivity.Where(d => d.PerformanceScore > 0).ToList();
+    var avgWeeklyPerformance = activePerfDays.Count == 0 ? 0 : (int)Math.Round(activePerfDays.Average(d => d.PerformanceScore));
+    var hasWeeklyActivity = Model.WeeklyActivity.Any(d => d.ActivitySeconds > 0 || d.PerformanceScore > 0);
+}
+<section class="dashboard-card dashboard-section" aria-labelledby="weekly-activity-heading" data-weekly-chart-card>
     <div class="dashboard-section-heading">
-        <div><span class="dashboard-eyebrow">CONSISTENCY BUILDS MOMENTUM</span><h2 id="weekly-activity-heading">Weekly learning activity</h2></div>
-        <span class="dashboard-status-pill">@Math.Round(weeklyTotalSeconds / 60d) min this week</span>
+        <div>
+            <span class="dashboard-eyebrow">PERFORMANCE-DRIVEN MOMENTUM</span>
+            <h2 id="weekly-activity-heading">Weekly learning activity</h2>
+        </div>
+        <div class="weekly-chart-controls">
+            <div class="weekly-mode-toggle" role="group" aria-label="Chart metric mode">
+                <button type="button" class="weekly-mode-btn is-active" data-chart-mode="performance" aria-pressed="true">Performance %</button>
+                <button type="button" class="weekly-mode-btn" data-chart-mode="minutes" aria-pressed="false">Study Time</button>
+            </div>
+            <span class="dashboard-status-pill">@avgWeeklyPerformance% perf · @weeklyTotalMinutes min</span>
+        </div>
     </div>
-    <ul class="dashboard-weekly-chart" aria-label="Recorded learning minutes by day, past seven days">
+    <ul class="dashboard-weekly-chart" aria-label="Recorded learning performance and minutes by day, past seven days">
         @foreach (var day in Model.WeeklyActivity)
         {
-            var minutes = (int)Math.Round(day.ActivitySeconds / 60d);
-            var barHeight = weeklyMaximumSeconds == 0 ? 0 : (int)Math.Round(100d * day.ActivitySeconds / weeklyMaximumSeconds);
+            var minutes = day.ActivitySeconds <= 0 ? 0 : Math.Max(1, (int)Math.Round(day.ActivitySeconds / 60d));
+            var minBarHeight = weeklyMaximumSeconds == 0 || day.ActivitySeconds <= 0 ? 0 : Math.Max(8, (int)Math.Round(100d * day.ActivitySeconds / weeklyMaximumSeconds));
+            var perfBarHeight = day.PerformanceScore <= 0 ? 0 : Math.Max(10, day.PerformanceScore);
+            var tierClass = day.PerformanceScore >= 75 ? "is-tier-high" : day.PerformanceScore >= 40 ? "is-tier-mid" : day.PerformanceScore > 0 ? "is-tier-low" : "";
             var dayLabel = day.DateUtc.ToString("dddd, MMMM d");
-            <li aria-label="@dayLabel: @minutes minutes">
-                <div class="dashboard-week-bar-track" aria-hidden="true"><span style="height: @(barHeight)%;"></span></div>
+            var quizNote = day.AverageQuizScore.HasValue ? $" · Quiz avg {day.AverageQuizScore}%" : "";
+            var detailSummary = day.PerformanceScore == 0
+                ? $"{dayLabel}: No recorded activity yet"
+                : $"{dayLabel}: {day.PerformanceScore}% performance · {minutes} min studied · {day.CompletedItemsCount} completed item(s){quizNote}";
+            <li class="weekly-bar-item"
+                data-chart-item
+                data-perf-height="@perfBarHeight"
+                data-perf-value="@day.PerformanceScore"
+                data-perf-unit="%"
+                data-min-height="@minBarHeight"
+                data-min-value="@minutes"
+                data-min-unit="min"
+                data-day-detail="@detailSummary"
+                tabindex="0"
+                aria-label="@detailSummary">
+                <div class="dashboard-week-bar-track" aria-hidden="true">
+                    <span class="@tierClass" data-chart-bar style="height: @(perfBarHeight)%;"></span>
+                </div>
                 <span class="dashboard-week-day" aria-hidden="true">@day.DateUtc.ToString("ddd")</span>
-                <strong aria-hidden="true">@minutes <small>min</small></strong>
+                <strong aria-hidden="true" data-chart-value>@day.PerformanceScore <small data-chart-unit>%</small></strong>
             </li>
         }
     </ul>
-    @if (weeklyTotalSeconds == 0)
+    @if (!hasWeeklyActivity)
     {
-        <p class="dashboard-muted dashboard-chart-empty">No timed learning activity was recorded in the last seven days.</p>
+        <p class="dashboard-muted dashboard-chart-empty" id="weekly-chart-detail">Complete a lesson, watch a video, or take a quiz to build your performance chart.</p>
+    }
+    else
+    {
+        var bestDay = Model.WeeklyActivity.OrderByDescending(d => d.PerformanceScore).First();
+        <p class="dashboard-muted dashboard-chart-empty" id="weekly-chart-detail" aria-live="polite">
+            Peak day: <strong>@bestDay.DateUtc.ToString("ddd, MMM d")</strong> (@bestDay.PerformanceScore% performance · @(bestDay.ActivitySeconds <= 0 ? 0 : Math.Max(1, (int)Math.Round(bestDay.ActivitySeconds / 60d))) min). Click any day bar for details.
+        </p>
     }
 </section>
 

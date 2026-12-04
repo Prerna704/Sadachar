@@ -286,7 +286,7 @@ body.public-landing.font-mono .public-home :is(h1, h2, h3, .home-brand, .home-fo
 .home-contact-card { display: grid; gap: 3px; padding: 17px; border: 1px solid #e6e0f2; border-radius: 14px; color: #554b77; background: #fff; text-decoration: none; }
 .home-contact-card > span { display: grid; width: 28px; height: 28px; place-items: center; margin-bottom: 5px; border-radius: 9px; color: #fff; background: #7359ba; font-weight: 800; }
 .home-contact-card strong { font-size: .7rem; }.home-contact-card small { color: #8a839b; font-size: .57rem; line-height: 1.4; }.home-contact-card:hover { border-color: #cfc1ee; transform: translateY(-2px); }
-.public-home { display: flex !important; flex-direction: column; }
+.public-home.active { display: flex !important; flex-direction: column; }
 .public-home > * { order: 3; }
 .public-home > .home-header { order: 0; }
 .public-home > .home-hero { order: 1; }

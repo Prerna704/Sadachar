@@ -12,10 +12,10 @@
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
 
     <!-- AccessEd / Sadachar Design Tokens & Styles -->
-    <link rel="stylesheet" href="/css/accessed.css?v=theme-2">
-    <link rel="stylesheet" href="/css/home.css?v=theme-2">
+    <link rel="stylesheet" href="/css/accessed.css?v=theme-5">
+    <link rel="stylesheet" href="/css/home.css?v=theme-3">
     <link rel="stylesheet" href="/css/theme.css?v=theme-1">
-    <link rel="stylesheet" href="/css/resource-library.css?v=1">
+    <link rel="stylesheet" href="/css/resource-library.css?v=2">
 </head>
 <body class="public-landing" data-role="public">
 
@@ -60,12 +60,6 @@
                         <div class="fw-bold fs-5 brand-title" style="letter-spacing: -0.5px;">Sadachar</div>
                         <small class="text-muted d-block" style="font-size: 0.72rem; line-height: 1;">AccessEd v1.0</small>
                     </div>
-
-                    <div class="dashboard-metrics" aria-label="Resource activity">
-                        <article class="metric-card metric-blue"><div><strong id="stat-viewed-resources">0</strong><span>Resources Viewed</span></div></article>
-                        <article class="metric-card metric-green"><div><strong id="stat-bookmarked-resources">0</strong><span>Resources Bookmarked</span></div></article>
-                        <article class="metric-card metric-orange"><div><strong id="stat-completed-resources">0</strong><span>Resources Completed</span></div></article>
-                    </div>
                 </a>
 
                 <!-- Nav Items (Filtered by Role via data-roles) -->
@@ -85,7 +79,7 @@
                     <li class="sidebar-nav-item" data-roles="student">
                         <a href="/Dashboard#lessons" title="Lessons & Videos" aria-label="Lessons & Videos"><svg class="sidebar-nav-icon" aria-hidden="true"><use href="#app-icon-play-square"></use></svg><span>Lessons &amp; Videos</span></a>
                     </li>
-                    <li class="sidebar-nav-item" data-screen="screen-resources" data-roles="student">
+                    <li class="sidebar-nav-item" data-screen="screen-resources" data-roles="public,student,parent,teacher">
                         <a href="/#screen-resources" title="Study Resources" aria-label="Study Resources"><svg class="sidebar-nav-icon" aria-hidden="true"><use href="#app-icon-folder-open"></use></svg><span>Study Resources</span></a>
                     </li>
                     <li class="sidebar-nav-item" data-roles="student">
@@ -366,29 +360,96 @@
                 </section>
 
                 <!-- ==============================================================
-                     SCREEN 4: ACCESSIBLE LEARNING RESOURCES
+                     SCREEN 4: STUDY COURSES & ACCESSIBLE RESOURCES (Edu-Future Layout)
                      ============================================================== -->
                 <section id="screen-resources" class="screen-view" aria-labelledby="screen4-heading">
-    <a class="learning-home-link" href="#home-top" data-return-home>← Back to Sadachar home</a>
-    <header class="resource-page-heading mb-4">
-        <span class="resource-page-eyebrow">COURSES AND LESSONS</span>
-        <h1 id="screen4-heading">Study courses</h1>
-        <p>Choose a course, open its lessons, and watch the lesson videos directly.</p>
-    </header>
-    <section class="course-catalog mb-5" aria-labelledby="available-courses-heading">
-        <div class="learning-catalog-controls" aria-label="Course catalog filters">
-            <div><label for="course-search">Search courses</label><input type="search" id="course-search" class="accessed-input" placeholder="Title, subject or keyword"></div>
-            <div><label for="course-subject">Course subject</label><input type="search" id="course-subject" class="accessed-input" placeholder="Filter by subject"></div>
-            <div id="course-enrollment-filter-wrap" hidden><label for="course-enrollment">Enrollment</label><select id="course-enrollment" class="accessed-select"><option value="">All courses</option><option value="enrolled">My enrolled courses</option><option value="available">Available to enroll</option></select></div>
+    <header class="edu-banner">
+        <div>
+            <nav class="edu-breadcrumb" aria-label="Breadcrumb">
+                <a href="#home-top" data-return-home>Home</a>
+                <span aria-hidden="true">→</span>
+                <span>Study Courses &amp; Resources</span>
+            </nav>
+            <h1 id="screen4-heading">Sadachar Study Courses</h1>
         </div>
-        <section class="dashboard-panel mb-4" aria-labelledby="available-courses-heading">
-            <div class="panel-heading"><h2 id="available-courses-heading">Course catalog</h2><span id="course-results-count" class="text-muted small" aria-live="polite"></span></div>
-            <div id="available-courses-list" class="row g-3" aria-live="polite"><p class="text-muted">Loading published courses...</p></div>
+        <div class="edu-activity-pills" aria-label="Your resource activity">
+            <span class="edu-activity-pill"><strong id="stat-viewed-resources">0</strong> Viewed</span>
+            <span class="edu-activity-pill"><strong id="stat-bookmarked-resources">0</strong> Saved</span>
+            <span class="edu-activity-pill"><strong id="stat-completed-resources">0</strong> Completed</span>
+        </div>
+    </header>
+
+    <div class="edu-catalog-shell mb-5">
+        <!-- Left Filter Sidebar (Edu-Future Style) -->
+        <aside class="edu-filter-sidebar" aria-label="Filter courses and study materials">
+            <div class="edu-filter-box">
+                <h2>Search</h2>
+                <form id="edu-sidebar-search-form" class="edu-search-group" role="search">
+                    <label class="visually-hidden" for="course-search">Search courses</label>
+                    <input type="search" id="course-search" placeholder="Search courses..." autocomplete="off">
+                    <button type="submit" aria-label="Search courses"><i class="bi bi-search" aria-hidden="true"></i></button>
+                </form>
+            </div>
+
+            <div class="edu-filter-box">
+                <h2>Course Categories</h2>
+                <div id="course-category-sidebar" class="edu-filter-list" role="radiogroup" aria-label="Filter courses by subject">
+                    <div class="edu-filter-option is-selected" data-subject-filter="">
+                        <label><input type="radio" name="edu-subject" value="" checked> All Subjects</label>
+                        <span class="edu-filter-count" id="course-count-all">0</span>
+                    </div>
+                </div>
+                <input type="hidden" id="course-subject" value="">
+            </div>
+
+            <div class="edu-filter-box" id="course-enrollment-filter-wrap" hidden>
+                <h2>Course Progress</h2>
+                <label class="visually-hidden" for="course-enrollment">Enrollment and status</label>
+                <select id="course-enrollment" class="accessed-select">
+                    <option value="">All courses</option>
+                    <option value="enrolled">My enrolled courses</option>
+                    <option value="available">Available to enroll</option>
+                    <option value="read">Marked as read</option>
+                    <option value="saved">Saved courses</option>
+                </select>
+            </div>
+
+            <div class="edu-filter-box">
+                <h2>Quick Access</h2>
+                <div class="d-grid gap-2">
+                    <a class="edu-action-btn" href="#resource-library-heading"><i class="bi bi-youtube text-danger" aria-hidden="true"></i> Jump to Study Materials &amp; YouTube</a>
+                    <button type="button" class="edu-action-btn" id="clear-course-filters"><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i> Reset Course Filters</button>
+                </div>
+            </div>
+        </aside>
+
+        <!-- Right Main Course Grid -->
+        <section class="course-catalog" aria-labelledby="available-courses-heading">
+            <div class="edu-toolbar">
+                <p class="edu-results-summary" id="course-results-count" aria-live="polite">We found <span>0</span> courses for you</p>
+                <div class="edu-toolbar-controls">
+                    <label class="visually-hidden" for="course-sort">Sort courses</label>
+                    <select id="course-sort" class="accessed-select" style="min-height: 2.3rem; padding: 0.3rem 0.7rem; font-size: 0.82rem;">
+                        <option value="title">Sort By: Default (A–Z)</option>
+                        <option value="lessons">Sort By: Most Lessons</option>
+                        <option value="enrolled">Sort By: Enrolled First</option>
+                    </select>
+                    <div class="edu-view-toggle" role="group" aria-label="Course layout view">
+                        <button type="button" id="courses-view-grid" class="active" aria-pressed="true" aria-label="Grid view" title="Grid view"><i class="bi bi-grid-fill" aria-hidden="true"></i></button>
+                        <button type="button" id="courses-view-list" aria-pressed="false" aria-label="List view" title="List view"><i class="bi bi-list-ul" aria-hidden="true"></i></button>
+                    </div>
+                </div>
+            </div>
+
+            <div id="available-courses-list" class="edu-courses-grid" aria-live="polite">
+                <p class="text-muted">Loading published courses...</p>
+            </div>
         </section>
-    </section>
+    </div>
+
     <section class="resource-library" aria-labelledby="resource-library-heading">
         <div class="resource-library-heading">
-            <div><span class="resource-page-eyebrow">STUDY RESOURCES</span><h2 id="resource-library-heading">Find your next resource</h2><p>Search by title, then narrow the library by category or subject.</p></div>
+            <div><span class="resource-page-eyebrow">STUDY MATERIALS &amp; YOUTUBE LECTURES</span><h2 id="resource-library-heading">Study Materials &amp; Video Links</h2><p>Read PDFs, mark materials as read, or watch related YouTube lectures directly inside Sadachar.</p></div>
             <span id="resource-results-count" class="resource-results-count" aria-live="polite"></span>
         </div>
         <form id="resource-filters" class="resource-library-filters" role="search" aria-label="Search study resources">
@@ -407,26 +468,27 @@
         <nav class="resource-pagination" aria-label="Resource pages"><button class="btn-accessed-secondary" id="resources-previous" type="button">Previous</button><span id="resource-page-label" class="align-self-center" aria-live="polite"></span><button class="btn-accessed-secondary" id="resources-next" type="button">Next</button></nav>
     </section>
     <dialog id="resource-preview-dialog" class="resource-preview-dialog" aria-labelledby="resource-preview-heading" aria-describedby="resource-preview-description">
-        <div class="resource-preview-header"><div><h2 id="resource-preview-heading">Resource preview</h2><p id="resource-preview-description">Preview the PDF or open it in a new tab.</p></div><button id="resource-preview-close" class="btn-accessed-secondary" type="button" aria-label="Close resource preview">Close</button></div>
+        <div class="resource-preview-header"><div><h2 id="resource-preview-heading">Resource preview</h2><p id="resource-preview-description">Preview the PDF, watch the YouTube lecture, or open it in a new tab.</p></div><button id="resource-preview-close" class="btn-accessed-secondary" type="button" aria-label="Close resource preview">Close</button></div>
         <div id="resource-preview-content" class="resource-preview-content"></div>
     </dialog>
   <section class="dashboard-panel mt-4" id="admin-content-panel" hidden aria-labelledby="admin-content-heading"><div class="panel-heading"><h2 id="admin-content-heading">Publish course or resource</h2></div>
-    <form id="admin-course-form" class="mb-4"><h3 class="h6">Create course</h3><div class="row g-2"><div class="col-md-3"><label class="visually-hidden" for="new-course-title">Course title</label><input id="new-course-title" class="accessed-input" placeholder="Course title" required></div><div class="col-md-3"><label class="visually-hidden" for="new-course-subject">Subject</label><input id="new-course-subject" class="accessed-input" placeholder="Subject" required></div><div class="col-md-4"><label class="visually-hidden" for="new-course-description">Description</label><input id="new-course-description" class="accessed-input" placeholder="Description"></div><div class="col-md-2"><button class="btn-accessed-primary w-100">Create course</button></div></div></form>
+    <form id="admin-course-form" class="mb-4"><h3 class="h6">Create course</h3><div class="row g-2"><div class="col-md-3"><label class="visually-hidden" for="new-course-title">Course title</label><input id="new-course-title" class="accessed-input" placeholder="Course title" required></div><div class="col-md-2"><label class="visually-hidden" for="new-course-subject">Subject</label><input id="new-course-subject" class="accessed-input" placeholder="Subject" required></div><div class="col-md-2"><label class="visually-hidden" for="new-course-class">Target class</label><select id="new-course-class" class="accessed-input"><option value="All Classes">All Classes</option><option value="Class 6">Class 6</option><option value="Class 7">Class 7</option><option value="Class 8">Class 8</option><option value="Class 9">Class 9</option><option value="Class 10">Class 10</option><option value="Class 11">Class 11</option><option value="Class 12">Class 12</option><option value="UG / College">UG / College</option></select></div><div class="col-md-3"><label class="visually-hidden" for="new-course-description">Description</label><input id="new-course-description" class="accessed-input" placeholder="Description"></div><div class="col-md-2"><button class="btn-accessed-primary w-100">Create course</button></div></div></form>
     <form id="admin-resource-form" class="resource-publish-form">
-        <h3 class="h6">Publish a learning resource</h3>
+        <h3 class="h6">Publish a learning resource (PDF, File, or YouTube Link)</h3>
         <div class="row g-2">
             <div class="col-md-4"><label for="new-resource-title">Resource title</label><input id="new-resource-title" class="accessed-input" maxlength="200" required></div>
             <div class="col-md-4"><label for="new-resource-category-choice">Category</label><select id="new-resource-category-choice" class="accessed-select" required><option value="">Choose a category</option></select></div>
-            <div class="col-md-4"><label for="new-resource-type">Resource type</label><select id="new-resource-type" class="accessed-select"><option>Study material</option><option>PDF notes</option><option>E-book</option><option>Video tutorial</option><option>NPTEL resource</option><option>External learning link</option></select></div>
+            <div class="col-md-4"><label for="new-resource-type">Resource type</label><select id="new-resource-type" class="accessed-select"><option>Study material</option><option>YouTube Video</option><option>PDF notes</option><option>E-book</option><option>Video tutorial</option><option>NPTEL resource</option><option>External learning link</option></select></div>
             <div class="col-md-4"><label for="new-resource-subject">Subject</label><input id="new-resource-subject" class="accessed-input" maxlength="100"></div>
             <div class="col-md-8"><label for="new-resource-description">Description</label><textarea id="new-resource-description" class="accessed-input" rows="2" maxlength="1000"></textarea></div>
-            <div class="col-md-6"><label for="new-resource-file">Upload a file</label><input id="new-resource-file" class="accessed-input" type="file" accept=".pdf,.epub,.mp3,.wav,.mp4,.webm,.docx,.xlsx"></div>
-            <div class="col-md-6"><label for="new-resource-url">Or add an external learning link</label><input id="new-resource-url" class="accessed-input" type="url" placeholder="https://..."></div>
+            <div class="col-md-4"><label for="new-resource-file">Upload a file</label><input id="new-resource-file" class="accessed-input" type="file" accept=".pdf,.epub,.mp3,.wav,.mp4,.webm,.docx,.xlsx"></div>
+            <div class="col-md-4"><label for="new-resource-url">Resource / YouTube URL</label><input id="new-resource-url" class="accessed-input" type="url" placeholder="https://www.youtube.com/watch?v=..."></div>
+            <div class="col-md-4"><label for="new-resource-youtube-url">Related YouTube Video Link (optional)</label><input id="new-resource-youtube-url" class="accessed-input" type="url" placeholder="https://www.youtube.com/watch?v=..."></div>
             <div class="col-12"><button class="btn-accessed-primary" type="submit">Publish resource</button><span id="resource-publish-feedback" class="ms-3" role="status"></span></div>
         </div>
     </form>
     <form id="admin-category-form" class="mt-3"><h3 class="h6">Manage resource category</h3><div class="row g-2"><div class="col-md-4"><label class="visually-hidden" for="new-resource-category">Category name</label><input id="new-resource-category" class="accessed-input" placeholder="Category name" required></div><div class="col-md-6"><label class="visually-hidden" for="new-resource-category-description">Category description</label><input id="new-resource-category-description" class="accessed-input" placeholder="Description"></div><div class="col-md-2"><button class="btn-accessed-secondary w-100">Add category</button></div></div></form>
-    <form id="admin-lesson-form" class="mt-4"><h3 class="h6">Add lesson</h3><div class="row g-2"><div class="col-md-3"><label class="visually-hidden" for="lesson-course">Course</label><select class="accessed-select" id="lesson-course" required></select></div><div class="col-md-3"><label class="visually-hidden" for="lesson-title">Lesson title</label><input id="lesson-title" class="accessed-input" placeholder="Lesson title" required></div><div class="col-md-4"><label class="visually-hidden" for="lesson-text">Lesson description</label><textarea id="lesson-text" class="accessed-input" placeholder="Lesson description" rows="2"></textarea></div><div class="col-md-1"><label class="visually-hidden" for="lesson-order">Order</label><input id="lesson-order" class="accessed-input" type="number" min="0" value="1" aria-label="Lesson order"></div><div class="col-md-1"><button class="btn-accessed-primary w-100">Add</button></div><div class="col-12"><label class="small" for="lesson-objectives-input">Learning objectives (one per line)</label><textarea id="lesson-objectives-input" class="accessed-input" rows="2" maxlength="4000" placeholder="Describe what students will be able to do"></textarea></div></div></form>
+    <form id="admin-lesson-form" class="mt-4"><h3 class="h6">Add lesson</h3><div class="row g-2"><div class="col-md-3"><label class="visually-hidden" for="lesson-course">Course</label><select class="accessed-select" id="lesson-course" required></select></div><div class="col-md-3"><label class="visually-hidden" for="lesson-title">Lesson title</label><input id="lesson-title" class="accessed-input" placeholder="Lesson title" required></div><div class="col-md-4"><label class="visually-hidden" for="lesson-text">Lesson description</label><textarea id="lesson-text" class="accessed-input" placeholder="Lesson description" rows="2"></textarea></div><div class="col-md-1"><label class="visually-hidden" for="lesson-order">Order</label><input id="lesson-order" class="accessed-input" type="number" min="0" value="1" aria-label="Lesson order"></div><div class="col-md-1"><button class="btn-accessed-primary w-100">Add</button></div><div class="col-md-6"><label class="small" for="lesson-video-url">Video / YouTube URL (optional)</label><input id="lesson-video-url" class="accessed-input" type="url" placeholder="https://www.youtube.com/watch?v=..."></div><div class="col-md-6"><label class="small" for="lesson-objectives-input">Learning objectives (one per line)</label><textarea id="lesson-objectives-input" class="accessed-input" rows="2" maxlength="4000" placeholder="Describe what students will be able to do"></textarea></div></div></form>
     <form id="admin-quiz-form" class="mt-4"><h3 class="h6">Create a quiz question</h3><div class="row g-2"><div class="col-md-2"><label class="visually-hidden" for="quiz-course">Course</label><select class="accessed-select" id="quiz-course" required></select></div><div class="col-md-2"><label class="visually-hidden" for="quiz-topic">Topic</label><input id="quiz-topic" class="accessed-input" placeholder="Topic" required></div><div class="col-md-3"><label class="visually-hidden" for="quiz-question">Question</label><input id="quiz-question" class="accessed-input" placeholder="Question" required></div><div class="col-md-3"><label class="visually-hidden" for="quiz-options">Options separated by |</label><input id="quiz-options" class="accessed-input" placeholder="Option 1 | Option 2" required></div><div class="col-md-1"><label class="visually-hidden" for="quiz-answer">Correct option number</label><input id="quiz-answer" class="accessed-input" type="number" min="1" value="1" required></div><div class="col-md-1"><button class="btn-accessed-primary w-100">Create</button></div></div></form>
     <form id="admin-assignment-form" class="mt-4"><h3 class="h6">Create assignment</h3><div class="row g-2"><div class="col-md-3"><label class="visually-hidden" for="assignment-course">Course</label><select class="accessed-select" id="assignment-course" required></select></div><div class="col-md-3"><label class="visually-hidden" for="assignment-title">Assignment title</label><input id="assignment-title" class="accessed-input" placeholder="Title" required></div><div class="col-md-3"><label class="visually-hidden" for="assignment-due">Due date</label><input id="assignment-due" class="accessed-input" type="datetime-local" required></div><div class="col-md-2"><label class="visually-hidden" for="assignment-description">Description</label><input id="assignment-description" class="accessed-input" placeholder="Instructions"></div><div class="col-md-1"><button class="btn-accessed-primary w-100">Add</button></div></div></form>
     <form id="admin-schedule-form" class="mt-4"><h3 class="h6">Schedule a class or assessment</h3><div class="row g-2"><div class="col-md-3"><label class="visually-hidden" for="schedule-title">Title</label><input id="schedule-title" class="accessed-input" placeholder="Title" required></div><div class="col-md-2"><label class="visually-hidden" for="schedule-type">Type</label><select id="schedule-type" class="accessed-select"><option>Class</option><option>Assignment deadline</option><option>Quiz</option><option>Examination</option><option>Accessibility session</option></select></div><div class="col-md-3"><label class="visually-hidden" for="schedule-start">Starts at</label><input id="schedule-start" type="datetime-local" class="accessed-input" required></div><div class="col-md-2"><label class="visually-hidden" for="schedule-notes">Access notes</label><input id="schedule-notes" class="accessed-input" placeholder="Access notes"></div><div class="col-md-2"><button class="btn-accessed-primary w-100">Publish schedule</button></div></div></form><form id="admin-announcement-form" class="mt-4"><h3 class="h6">Publish announcement</h3><div class="row g-2"><div class="col-md-4"><label class="visually-hidden" for="announcement-title">Announcement title</label><input id="announcement-title" class="accessed-input" placeholder="Title" required></div><div class="col-md-6"><label class="visually-hidden" for="announcement-body">Announcement message</label><input id="announcement-body" class="accessed-input" placeholder="Message" required></div><div class="col-md-2"><button class="btn-accessed-primary w-100">Publish</button></div></div></form><p id="admin-form-feedback" role="status" class="mt-2"></p>
@@ -743,7 +805,68 @@
                 <!-- ==============================================================
                      SCREEN 9: TEACHER DASHBOARD
                      ============================================================== -->
-                <section id="screen-teacher-dash" class="screen-view" aria-labelledby="screen9-heading"><div class="dashboard-hero"><div class="hero-copy"><span class="hero-eyebrow">TEACHER WORKSPACE</span><h1 id="screen9-heading">Course and content management</h1><p>Manage published courses and accessible materials.</p><button class="hero-cta" onclick="navigateToScreen('screen-resources')">Open course and resource manager</button></div></div><div class="dashboard-panel"><h2 class="h5">Your courses</h2><div id="teacher-course-list"></div></div></section>
+                <section id="screen-teacher-dash" class="screen-view" aria-labelledby="screen9-heading">
+                    <div class="dashboard-hero mb-4">
+                        <div class="hero-copy">
+                            <span class="hero-eyebrow">FACULTY LMS PORTAL</span>
+                            <h1 id="screen9-heading">Teacher Workspace &amp; Student Categories</h1>
+                            <p>Manage courses, assign Student Categories (A / B / C), monitor progress, and coordinate accessible support.</p>
+                            <div class="d-flex flex-wrap gap-2 mt-2">
+                                <a class="hero-cta text-decoration-none" href="/Dashboard">Open Full Teacher Dashboard →</a>
+                                <button type="button" class="btn btn-outline-light rounded-pill px-3" onclick="navigateToScreen('screen-resources')">Course &amp; Material Manager</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="row g-3 mb-4" id="teacher-hub-metrics"></div>
+
+                    <div class="dashboard-panel mb-4">
+                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                            <div>
+                                <h2 class="h5 fw-bold mb-0">Teacher Weekly Activity Chart</h2>
+                                <small class="text-muted">Live score from attendance taken, scheduled classes, and published courses</small>
+                            </div>
+                            <span id="spa-teacher-activity-total" class="status-chip resolved">0% avg activity</span>
+                        </div>
+                        <div id="spa-teacher-activity-chart" class="weekly-activity-list"></div>
+                    </div>
+
+                    <div class="dashboard-panel mb-4">
+                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                            <div>
+                                <h2 class="h5 fw-bold mb-0">Student Roster, Class, Attendance &amp; Category (A / B / C)</h2>
+                                <small class="text-muted">Assign class, update Category A/B/C, and take or mark daily attendance.</small>
+                            </div>
+                            <div class="d-flex flex-wrap gap-2 align-items-center">
+                                <input type="date" id="spa-teacher-att-date" class="accessed-input" style="max-width:170px;">
+                                <input type="search" id="spa-teacher-roster-search" class="accessed-input" style="max-width:240px;" placeholder="Filter learners...">
+                            </div>
+                        </div>
+                        <div class="table-responsive">
+                            <table class="table align-middle mb-0">
+                                <thead>
+                                    <tr>
+                                        <th>Learner</th>
+                                        <th>Class</th>
+                                        <th>Attendance</th>
+                                        <th>Category (A/B/C)</th>
+                                        <th>Mark Attendance</th>
+                                        <th>Cohort</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="teacher-student-roster-body">
+                                    <tr><td colspan="6" class="text-muted">Loading student roster...</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                        <p id="teacher-roster-feedback" class="small fw-semibold mt-2 mb-0" role="status"></p>
+                    </div>
+
+                    <div class="dashboard-panel">
+                        <h2 class="h5 fw-bold mb-3">Published Courses Overview</h2>
+                        <div id="teacher-course-list"></div>
+                    </div>
+                </section>
 
                 <!-- ============================================================== -->
                 <!-- SCREEN 10: ADMIN DASHBOARD -->
@@ -757,38 +880,218 @@
                 <section id="screen-kanban" class="screen-view" aria-labelledby="screen12-heading"><h1 id="screen12-heading" class="h3 fw-bold mb-3">Support ticket management</h1><p class="text-muted">Review current tickets and update their status.</p><div class="dashboard-panel"><div class="table-responsive"><table class="table"><thead><tr><th>Ticket</th><th>Student</th><th>Description</th><th>Status</th><th>SLA due</th><th>Actions</th></tr></thead><tbody id="admin-ticket-list"></tbody></table></div></div><p id="admin-ticket-feedback" role="status"></p></section>
                 <section id="screen-reports" class="screen-view" aria-labelledby="screen13-heading"><h1 id="screen13-heading" class="h3 fw-bold mb-3">Learning analytics</h1><p class="text-muted">Analytics are calculated from recorded assessments and learning activity.</p><section class="dashboard-panel"><div class="panel-heading"><h2>Quiz score history</h2></div><div id="admin-score-history" aria-live="polite"></div></section><section class="dashboard-panel mt-3"><div class="panel-heading"><h2>Course enrollment totals</h2></div><div id="admin-course-enrollments"></div></section></section>
                 <section id="screen-profile" class="screen-view" aria-labelledby="screen14-heading">
-                    <div class="mb-4">
-                        <h1 id="screen14-heading" class="h3 fw-bold mb-1">Profile and Settings</h1>
-                        <p class="text-muted small">Manage your account identity, accessibility needs, and DPDP Act 2023 privacy preferences.</p>
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                        <div>
+                            <h1 id="screen14-heading" class="h3 fw-bold mb-1">Profile &amp; Account Settings</h1>
+                            <p class="text-muted small mb-0">Manage your LMS identity, profile photo, accessibility profile, security, and DPDP Act 2023 preferences.</p>
+                        </div>
+                        <a href="/Account/Profile" class="btn btn-sm btn-outline-primary rounded-pill px-3"><i class="bi bi-sliders2 me-1" aria-hidden="true"></i> Full Dashboard Profile</a>
+                    </div>
+
+                    <div id="profile-guest-banner" class="accessed-card bg-white mb-4" hidden>
+                        <div class="d-flex flex-wrap align-items-center justify-content-between gap-3">
+                            <div>
+                                <h2 class="h6 fw-bold mb-1">Sign in to personalize your Sadachar profile</h2>
+                                <p class="small text-muted mb-0">Upload your profile photo, update contact details, download your Student ID card, and sync accessibility preferences across devices.</p>
+                            </div>
+                            <div class="d-flex gap-2">
+                                <a href="/Account/Login" class="btn-accessed-primary text-decoration-none">Sign in</a>
+                                <a href="/Account/Register" class="btn btn-outline-secondary btn-sm rounded-pill px-3 d-inline-flex align-items-center">Create account</a>
+                            </div>
+                        </div>
                     </div>
 
                     <div class="row g-4">
                         <div class="col-lg-4">
-                            <div class="accessed-card bg-white text-center">
-                                <div class="user-avatar mx-auto mb-3" id="profile-avatar" style="width: 72px; height: 72px; font-size: 1.8rem;">G</div>
-                                <h3 class="h5 fw-bold mb-1" id="profile-display-name">Guest</h3>
-                                <p class="text-muted small mb-2" id="profile-display-role">Not signed in</p>
-                                <span class="status-chip in-review" id="profile-disability">Accessibility needs not set</span>
+                            <div class="accessed-card bg-white p-0 overflow-hidden lms-profile-hero-card">
+                                <div class="lms-profile-cover" aria-hidden="true"></div>
+                                <div class="px-4 pb-4 text-center lms-profile-card-body">
+                                    <div class="lms-avatar-ring mx-auto mb-3">
+                                        <img id="profile-avatar-img" class="lms-avatar-photo" alt="Profile photo" hidden />
+                                        <div class="user-avatar lms-avatar-fallback" id="profile-avatar">G</div>
+                                        <button type="button" class="lms-avatar-cam-btn" id="prof-photo-trigger" aria-label="Change profile photo" title="Upload profile photo">
+                                            <i class="bi bi-camera-fill" aria-hidden="true"></i>
+                                        </button>
+                                    </div>
+                                    <input type="file" id="prof-photo-input" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" class="visually-hidden" />
+                                    <h2 class="h5 fw-bold mb-1" id="profile-display-name">Guest</h2>
+                                    <p class="text-muted small mb-1" id="profile-email-text">Not signed in</p>
+                                    <div class="d-flex flex-wrap justify-content-center gap-1 mb-3">
+                                        <span class="status-chip resolved" id="profile-display-role">Visitor</span>
+                                        <span class="status-chip in-review" id="profile-disability">Accessibility needs not set</span>
+                                    </div>
+
+                                    <div class="lms-photo-dropzone mb-3" id="prof-photo-dropzone">
+                                        <div class="d-flex flex-wrap justify-content-center gap-2">
+                                            <button type="button" class="btn btn-sm btn-outline-primary rounded-pill px-3" id="prof-photo-upload-btn"><i class="bi bi-cloud-arrow-up me-1" aria-hidden="true"></i> Upload Photo</button>
+                                            <button type="button" class="btn btn-sm btn-outline-danger rounded-pill px-3" id="prof-photo-remove" hidden><i class="bi bi-trash me-1" aria-hidden="true"></i> Remove</button>
+                                        </div>
+                                        <p class="small text-muted mt-2 mb-0" id="profile-photo-status">JPG, PNG, or WebP (max 5 MB). Drag &amp; drop supported.</p>
+                                    </div>
+
+                                    <div class="lms-profile-meta-list text-start small mb-3">
+                                        <div id="profile-student-id-row" class="d-flex justify-content-between align-items-center py-1 border-bottom" hidden>
+                                            <span class="text-muted">Student ID</span>
+                                            <span class="fw-semibold d-inline-flex align-items-center gap-1">
+                                                <code id="profile-student-id">SDC-00000000</code>
+                                                <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none" id="copy-student-id" title="Copy Student ID" aria-label="Copy Student ID"><i class="bi bi-clipboard"></i></button>
+                                            </span>
+                                        </div>
+                                        <div class="d-flex justify-content-between align-items-center py-1">
+                                            <span class="text-muted">Member since</span>
+                                            <strong id="profile-member-since">—</strong>
+                                        </div>
+                                    </div>
+
+                                    <div class="lms-profile-stats mb-3">
+                                        <div><strong id="profile-stat-courses">0</strong><span>Courses</span></div>
+                                        <div><strong id="profile-stat-lessons">0</strong><span>Lessons</span></div>
+                                        <div><strong id="profile-stat-certs">0</strong><span>Certificates</span></div>
+                                    </div>
+
+                                    <a id="profile-download-id" href="/Account/DownloadStudentId" class="btn btn-outline-primary btn-sm w-100 rounded-pill" hidden>
+                                        <i class="bi bi-file-earmark-pdf me-1" aria-hidden="true"></i> Download Student ID Card
+                                    </a>
+                                </div>
                             </div>
                         </div>
 
                         <div class="col-lg-8">
                             <div class="accessed-card bg-white mb-4">
-                                <h3 class="h5 fw-bold mb-3"><i class="bi bi-person me-2"></i> Personal Details</h3>
-                                <div class="row g-3">
-                                    <div class="col-md-6">
-                                        <label for="prof-name" class="form-label small fw-bold">Full Name</label>
-                                        <input type="text" id="prof-name" class="accessed-input" maxlength="150" required>
+                                <div class="lms-profile-tabs mb-4" role="tablist" aria-label="Profile sections">
+                                    <button type="button" class="lms-profile-tab" role="tab" aria-selected="true" data-prof-tab="personal"><i class="bi bi-person-vcard me-1" aria-hidden="true"></i> Personal Details</button>
+                                    <button type="button" class="lms-profile-tab" role="tab" aria-selected="false" data-prof-tab="accessibility"><i class="bi bi-universal-access-circle me-1" aria-hidden="true"></i> Accessibility &amp; Alerts</button>
+                                    <button type="button" class="lms-profile-tab" role="tab" aria-selected="false" data-prof-tab="security"><i class="bi bi-shield-lock me-1" aria-hidden="true"></i> Security &amp; Password</button>
+                                    <button type="button" class="lms-profile-tab" role="tab" aria-selected="false" data-prof-tab="learning"><i class="bi bi-journal-check me-1" aria-hidden="true"></i> Learning &amp; Saved</button>
+                                </div>
+
+                                <div id="prof-tab-personal" role="tabpanel">
+                                    <form id="profile-personal-form" class="row g-3">
+                                        <div class="col-md-6">
+                                            <label for="prof-name" class="form-label small fw-bold">Full Name</label>
+                                            <input type="text" id="prof-name" class="accessed-input" maxlength="150" placeholder="Enter your full name" required>
+                                        </div>
+                                        <div class="col-md-6">
+                                            <label for="prof-email" class="form-label small fw-bold">Email Address</label>
+                                            <input type="email" id="prof-email" class="accessed-input" maxlength="150" placeholder="you@example.com" required>
+                                        </div>
+                                        <div class="col-md-6">
+                                            <label for="prof-phone" class="form-label small fw-bold">Phone Number</label>
+                                            <input type="tel" id="prof-phone" class="accessed-input" maxlength="30" placeholder="+91 98765 43210">
+                                        </div>
+                                        <div class="col-md-6">
+                                            <label for="prof-disability" class="form-label small fw-bold">Accessibility / Accommodation Profile</label>
+                                            <select id="prof-disability" class="accessed-input">
+                                                <option value="0">None / Standard</option>
+                                                <option value="1">Visual Impairment</option>
+                                                <option value="2">Hearing Impairment</option>
+                                                <option value="3">Locomotor Disability</option>
+                                                <option value="4">Intellectual Disability</option>
+                                                <option value="5">Specific Learning Disability</option>
+                                                <option value="6">Multiple Disabilities</option>
+                                                <option value="99">Other</option>
+                                            </select>
+                                        </div>
+                                        <div class="col-md-6" id="prof-category-wrap" hidden>
+                                            <label class="form-label small fw-bold">Assigned Student Category</label>
+                                            <div class="accessed-input d-flex align-items-center justify-content-between bg-light">
+                                                <strong id="prof-category-readonly">Category A</strong>
+                                                <span class="small text-muted">Managed by Teacher / Admin</span>
+                                            </div>
+                                        </div>
+                                        <div class="col-12 d-flex flex-wrap align-items-center gap-2 pt-2">
+                                            <button type="submit" class="btn-accessed-primary" id="save-profile"><i class="bi bi-check2-circle me-1" aria-hidden="true"></i> Save Profile Changes</button>
+                                            <button type="button" class="btn btn-outline-secondary rounded-pill px-3" id="reset-profile">Reset</button>
+                                            <span id="profile-feedback" class="small fw-semibold ms-2" role="status" aria-live="polite"></span>
+                                        </div>
+                                    </form>
+                                </div>
+
+                                <div id="prof-tab-accessibility" role="tabpanel" hidden>
+                                    <div class="row g-3">
+                                        <div class="col-md-4">
+                                            <label for="prof-pref-fontsize" class="form-label small fw-bold">Text Size</label>
+                                            <select id="prof-pref-fontsize" class="accessed-input">
+                                                <option value="90">90%</option>
+                                                <option value="100">100% (Default)</option>
+                                                <option value="125">125%</option>
+                                                <option value="150">150%</option>
+                                                <option value="175">175%</option>
+                                                <option value="200">200%</option>
+                                            </select>
+                                        </div>
+                                        <div class="col-md-4">
+                                            <label for="prof-pref-fontfamily" class="form-label small fw-bold">Reading Font</label>
+                                            <select id="prof-pref-fontfamily" class="accessed-input">
+                                                <option value="default">Standard Sans</option>
+                                                <option value="dyslexia">Dyslexia-Friendly</option>
+                                                <option value="mono">Monospace</option>
+                                            </select>
+                                        </div>
+                                        <div class="col-md-4">
+                                            <label for="prof-pref-theme" class="form-label small fw-bold">Color Theme</label>
+                                            <select id="prof-pref-theme" class="accessed-input">
+                                                <option value="light">Light</option>
+                                                <option value="dark">Dark</option>
+                                                <option value="high-contrast">High Contrast</option>
+                                            </select>
+                                        </div>
+                                        <div class="col-12">
+                                            <div class="row g-2">
+                                                <div class="col-sm-6"><label class="lms-pref-check"><input type="checkbox" id="prof-pref-readaloud"> Enable Read-Aloud TTS</label></div>
+                                                <div class="col-sm-6"><label class="lms-pref-check"><input type="checkbox" id="prof-pref-largetargets"> Large Touch Targets</label></div>
+                                                <div class="col-sm-6"><label class="lms-pref-check"><input type="checkbox" id="prof-pref-emailnotif"> Email Notifications</label></div>
+                                                <div class="col-sm-6"><label class="lms-pref-check"><input type="checkbox" id="prof-pref-reminders"> Weekly Learning Reminders</label></div>
+                                            </div>
+                                        </div>
+                                        <div class="col-12 d-flex flex-wrap align-items-center gap-2 pt-2">
+                                            <button type="button" class="btn-accessed-primary" id="save-profile-prefs">Save Accessibility Preferences</button>
+                                            <span id="profile-prefs-feedback" class="small fw-semibold ms-2" role="status" aria-live="polite"></span>
+                                        </div>
                                     </div>
-                                    <div class="col-12"><button type="button" class="btn-accessed-primary" id="save-profile">Save profile</button><span id="profile-feedback" class="ms-3" role="status"></span></div>
-                                    <div class="col-md-6">
-                                        <label for="prof-email" class="form-label small fw-bold">Email Address</label>
-                                        <input type="email" id="prof-email" class="accessed-input" readonly>
+                                </div>
+
+                                <div id="prof-tab-security" role="tabpanel" hidden>
+                                    <form id="profile-password-form" class="row g-3">
+                                        <div class="col-md-12">
+                                            <label for="prof-current-password" class="form-label small fw-bold">Current Password</label>
+                                            <div class="lms-pw-field">
+                                                <input type="password" id="prof-current-password" class="accessed-input" autocomplete="current-password" required>
+                                                <button type="button" class="lms-pw-toggle" data-toggle-pw="prof-current-password" aria-label="Show password"><i class="bi bi-eye"></i></button>
+                                            </div>
+                                        </div>
+                                        <div class="col-md-6">
+                                            <label for="prof-new-password" class="form-label small fw-bold">New Password</label>
+                                            <div class="lms-pw-field">
+                                                <input type="password" id="prof-new-password" class="accessed-input" autocomplete="new-password" minlength="8" required>
+                                                <button type="button" class="lms-pw-toggle" data-toggle-pw="prof-new-password" aria-label="Show password"><i class="bi bi-eye"></i></button>
+                                            </div>
+                                            <div class="lms-pw-meter mt-2" aria-hidden="true"><span id="prof-pw-strength-bar"></span></div>
+                                            <small id="prof-pw-strength-label" class="text-muted">At least 8 characters including a number</small>
+                                        </div>
+                                        <div class="col-md-6">
+                                            <label for="prof-confirm-password" class="form-label small fw-bold">Confirm New Password</label>
+                                            <div class="lms-pw-field">
+                                                <input type="password" id="prof-confirm-password" class="accessed-input" autocomplete="new-password" minlength="8" required>
+                                                <button type="button" class="lms-pw-toggle" data-toggle-pw="prof-confirm-password" aria-label="Show password"><i class="bi bi-eye"></i></button>
+                                            </div>
+                                        </div>
+                                        <div class="col-12 d-flex flex-wrap align-items-center gap-2 pt-1">
+                                            <button type="submit" class="btn-accessed-primary" id="change-password-btn">Update Password</button>
+                                            <span id="password-feedback" class="small fw-semibold ms-2" role="status" aria-live="polite"></span>
+                                        </div>
+                                    </form>
+                                </div>
+
+                                <div id="prof-tab-learning" role="tabpanel" hidden>
+                                    <div id="profile-learning-card">
+                                        <h3 class="h6 fw-bold mb-2">Learning Summary</h3>
+                                        <div id="profile-learning-history" class="mb-3"></div>
+                                        <h3 class="h6 fw-bold mb-2">Saved Lessons &amp; Resources</h3>
+                                        <div id="saved-resources"></div>
                                     </div>
                                 </div>
                             </div>
-
-                            <div class="accessed-card bg-white" id="profile-learning-card"><h3 class="h5 fw-bold mb-3">Learning history</h3><div id="profile-learning-history"></div><h3 class="h5 fw-bold mt-4 mb-3">Saved lessons and resources</h3><div id="saved-resources"></div></div>
                         </div>
                     </div>
                 </section>
@@ -811,6 +1114,6 @@
 
     <!-- Core Interactive Script -->
     <script src="/js/reader.js?v=reader-1"></script>
-    <script src="/js/accessed.js?v=resource-library-2"></script>
+    <script src="/js/accessed.js?v=teacher-att-2"></script>
 </body>
 </html>

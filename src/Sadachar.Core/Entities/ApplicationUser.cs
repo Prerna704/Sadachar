@@ -22,6 +22,9 @@ public class ApplicationUser : IdentityUser
     [MaxLength(1)]
     public string StudentCategory { get; set; } = "A";
 
+    [MaxLength(60)]
+    public string ClassLevel { get; set; } = "Class 10";
+
     public bool IsActive { get; set; } = true;
 
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;

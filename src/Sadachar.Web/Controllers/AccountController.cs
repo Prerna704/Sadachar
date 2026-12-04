@@ -51,7 +51,7 @@ public class AccountController : Controller
 
     [Authorize]
     [HttpGet("/api/account/me")]
-    public async Task<IActionResult> CurrentUser()
+    public async Task<IActionResult> CurrentUser(CancellationToken ct)
     {
         var user = await _userManager.GetUserAsync(User);
         if (user is null || !user.IsActive)
@@ -59,30 +59,124 @@ public class AccountController : Controller
             return Unauthorized();
         }
 
-        return Ok(new
-        {
-            user.FullName,
-            user.Email,
-            Role = user.Role.ToString(),
-            Disability = user.Disability.ToString()
-        });
+        return Ok(await BuildCurrentUserPayloadAsync(user, ct));
     }
 
     [Authorize]
     [HttpPut("/api/account/me")]
-    public async Task<IActionResult> UpdateCurrentUser([FromBody] ProfileUpdateRequest request)
+    public async Task<IActionResult> UpdateCurrentUser([FromBody] ProfileUpdateRequest request, CancellationToken ct)
     {
         var user = await _userManager.GetUserAsync(User);
         if (user is null || !user.IsActive) return Unauthorized();
-        if (string.IsNullOrWhiteSpace(request.FullName) || request.FullName.Trim().Length > 150) return BadRequest(new { message = "Enter a name up to 150 characters." });
+        if (string.IsNullOrWhiteSpace(request.FullName) || request.FullName.Trim().Length < 2 || request.FullName.Trim().Length > 150)
+            return BadRequest(new { message = "Enter a full name between 2 and 150 characters." });
+
         user.FullName = request.FullName.Trim();
+
+        if (!string.IsNullOrWhiteSpace(request.Email))
+        {
+            var nextEmail = request.Email.Trim();
+            if (!new System.ComponentModel.DataAnnotations.EmailAddressAttribute().IsValid(nextEmail))
+                return BadRequest(new { message = "Enter a valid email address." });
+
+            if (!string.Equals(nextEmail, user.Email, StringComparison.OrdinalIgnoreCase))
+            {
+                var existing = await _userManager.FindByEmailAsync(nextEmail);
+                if (existing is not null && existing.Id != user.Id)
+                    return Conflict(new { message = "That email address is already registered to another account." });
+
+                var syncUserName = string.Equals(user.UserName, user.Email, StringComparison.OrdinalIgnoreCase);
+                var emailResult = await _userManager.SetEmailAsync(user, nextEmail);
+                if (!emailResult.Succeeded)
+                    return BadRequest(new { message = emailResult.Errors.FirstOrDefault()?.Description ?? "Could not update email." });
+
+                if (syncUserName)
+                {
+                    await _userManager.SetUserNameAsync(user, nextEmail);
+                }
+            }
+        }
+
+        if (request.PhoneNumber is not null)
+        {
+            var phone = request.PhoneNumber.Trim();
+            if (phone.Length > 30 || (phone.Length > 0 && !System.Text.RegularExpressions.Regex.IsMatch(phone, @"^[+\d\s().-]+$")))
+                return BadRequest(new { message = "Enter a valid phone number up to 30 characters." });
+
+            user.PhoneNumber = phone.Length == 0 ? null : phone;
+        }
+
+        if (request.Disability.HasValue && Enum.IsDefined(typeof(DisabilityType), request.Disability.Value))
+        {
+            user.Disability = request.Disability.Value;
+        }
+
         var result = await _userManager.UpdateAsync(user);
-        if (!result.Succeeded) return BadRequest(result.Errors.Select(e => e.Description));
+        if (!result.Succeeded) return BadRequest(new { message = result.Errors.FirstOrDefault()?.Description ?? "Profile update failed." });
         await _signInManager.RefreshSignInAsync(user);
-        return Ok(new { user.FullName, user.Email });
+        return Ok(await BuildCurrentUserPayloadAsync(user, ct));
     }
 
-    public record ProfileUpdateRequest(string FullName);
+    [Authorize]
+    [HttpPost("/api/account/me/photo")]
+    [RequestSizeLimit(5 * 1024 * 1024)]
+    public async Task<IActionResult> UploadCurrentUserPhoto(IFormFile? photo, CancellationToken ct)
+    {
+        var user = await _userManager.GetUserAsync(User);
+        if (user is null || !user.IsActive) return Unauthorized();
+
+        var (success, message) = await SaveProfilePhotoAsync(user, photo, ct);
+        if (!success) return BadRequest(new { message });
+
+        return Ok(new { profilePhotoUrl = user.ProfilePhotoUrl, message });
+    }
+
+    [Authorize]
+    [HttpDelete("/api/account/me/photo")]
+    public async Task<IActionResult> DeleteCurrentUserPhoto()
+    {
+        var user = await _userManager.GetUserAsync(User);
+        if (user is null || !user.IsActive) return Unauthorized();
+
+        DeleteUserProfilePhotoFiles(user.Id);
+        user.ProfilePhotoUrl = null;
+        var result = await _userManager.UpdateAsync(user);
+        if (!result.Succeeded) return BadRequest(new { message = "Profile photo could not be removed." });
+
+        await _signInManager.RefreshSignInAsync(user);
+        return Ok(new { profilePhotoUrl = (string?)null, message = "Profile photo removed." });
+    }
+
+    [Authorize]
+    [HttpPost("/api/account/me/password")]
+    public async Task<IActionResult> ChangeCurrentUserPassword([FromBody] ChangePasswordInput input)
+    {
+        var user = await _userManager.GetUserAsync(User);
+        if (user is null || !user.IsActive) return Unauthorized();
+
+        if (!ModelState.IsValid)
+        {
+            var firstError = ModelState.Values.SelectMany(v => v.Errors).Select(e => e.ErrorMessage).FirstOrDefault()
+                ?? "Please fill in all password fields correctly.";
+            return BadRequest(new { message = firstError });
+        }
+
+        var result = await _userManager.ChangePasswordAsync(user, input.CurrentPassword, input.NewPassword);
+        if (!result.Succeeded)
+        {
+            return BadRequest(new { message = result.Errors.FirstOrDefault()?.Description ?? "Could not change password." });
+        }
+
+        await _signInManager.RefreshSignInAsync(user);
+        return Ok(new { message = "Password updated successfully." });
+    }
+
+    public record ProfileUpdateRequest(
+        string FullName,
+        string? Email = null,
+        string? PhoneNumber = null,
+        string? StudentCategory = null,
+        DisabilityType? Disability = null);
 
     [AllowAnonymous]
     [HttpGet]
@@ -278,9 +372,21 @@ public class AccountController : Controller
         if (user is null || !user.IsActive) return Unauthorized();
 
         input.FullName = input.FullName?.Trim() ?? string.Empty;
+        input.Email = input.Email?.Trim() ?? string.Empty;
+        input.PhoneNumber = input.PhoneNumber?.Trim();
+
         if (input.FullName.Length < 2)
         {
             ModelState.AddModelError("Edit.FullName", "Enter a name with at least 2 characters.");
+        }
+
+        if (!string.Equals(input.Email, user.Email, StringComparison.OrdinalIgnoreCase))
+        {
+            var existing = await _userManager.FindByEmailAsync(input.Email);
+            if (existing is not null && existing.Id != user.Id)
+            {
+                ModelState.AddModelError("Edit.Email", "That email address is already in use.");
+            }
         }
 
         if (!ModelState.IsValid)
@@ -289,10 +395,28 @@ public class AccountController : Controller
         }
 
         user.FullName = input.FullName;
-        if (user.Role == UserRole.Student)
+        user.PhoneNumber = string.IsNullOrWhiteSpace(input.PhoneNumber) ? null : input.PhoneNumber;
+        if (Enum.IsDefined(typeof(DisabilityType), input.Disability))
         {
-            user.StudentCategory = input.StudentCategory;
+            user.Disability = input.Disability;
         }
+
+        if (!string.Equals(input.Email, user.Email, StringComparison.OrdinalIgnoreCase))
+        {
+            var syncUserName = string.Equals(user.UserName, user.Email, StringComparison.OrdinalIgnoreCase);
+            var emailResult = await _userManager.SetEmailAsync(user, input.Email);
+            if (!emailResult.Succeeded)
+            {
+                foreach (var error in emailResult.Errors) ModelState.AddModelError("Edit.Email", error.Description);
+                return await RenderProfileAsync(user, input, openEditPanel: true, ct: ct);
+            }
+
+            if (syncUserName)
+            {
+                await _userManager.SetUserNameAsync(user, input.Email);
+            }
+        }
+
         var result = await _userManager.UpdateAsync(user);
         if (!result.Succeeded)
         {
@@ -312,43 +436,36 @@ public class AccountController : Controller
     [Authorize]
     [HttpPost]
     [RequestSizeLimit(5 * 1024 * 1024)]
-    public async Task<IActionResult> UploadProfilePhoto(IFormFile photo, CancellationToken ct)
+    public async Task<IActionResult> UploadProfilePhoto(IFormFile? photo, CancellationToken ct)
     {
         var user = await _userManager.GetUserAsync(User);
         if (user is null || !user.IsActive) return Unauthorized();
-        if (photo is null || photo.Length == 0)
-        {
-            TempData["ProfileMessage"] = "Choose a photo to upload.";
-            return RedirectToAction(nameof(Profile));
-        }
 
-        var allowedExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".jpg", ".jpeg", ".png", ".webp" };
-        var extension = Path.GetExtension(photo.FileName);
-        if (!allowedExtensions.Contains(extension) || photo.Length > 5 * 1024 * 1024)
-        {
-            TempData["ProfileMessage"] = "Upload a JPG, PNG, or WebP photo no larger than 5 MB.";
-            return RedirectToAction(nameof(Profile));
-        }
+        var (_, message) = await SaveProfilePhotoAsync(user, photo, ct);
+        TempData["ProfileMessage"] = message;
+        return RedirectToAction(nameof(Profile));
+    }
 
-        var uploadDirectory = Path.Combine(_environment.WebRootPath, "uploads", "profiles");
-        Directory.CreateDirectory(uploadDirectory);
-        var fileName = $"{user.Id}{extension.ToLowerInvariant()}";
-        var filePath = Path.Combine(uploadDirectory, fileName);
-        await using (var stream = System.IO.File.Create(filePath))
-        {
-            await photo.CopyToAsync(stream, ct);
-        }
+    [Authorize]
+    [HttpPost]
+    public async Task<IActionResult> RemoveProfilePhoto()
+    {
+        var user = await _userManager.GetUserAsync(User);
+        if (user is null || !user.IsActive) return Unauthorized();
 
-        user.ProfilePhotoUrl = $"/uploads/profiles/{fileName}";
+        DeleteUserProfilePhotoFiles(user.Id);
+        user.ProfilePhotoUrl = null;
         var result = await _userManager.UpdateAsync(user);
-        if (!result.Succeeded)
+        if (result.Succeeded)
         {
-            TempData["ProfileMessage"] = "The photo could not be saved.";
-            return RedirectToAction(nameof(Profile));
+            await _signInManager.RefreshSignInAsync(user);
+            TempData["ProfileMessage"] = "Your profile photo has been removed.";
+        }
+        else
+        {
+            TempData["ProfileMessage"] = "The photo could not be removed.";
         }
 
-        await _signInManager.RefreshSignInAsync(user);
-        TempData["ProfileMessage"] = "Your profile photo has been uploaded.";
         return RedirectToAction(nameof(Profile));
     }
 
@@ -360,36 +477,131 @@ public class AccountController : Controller
         if (user is null || !user.IsActive) return Unauthorized();
 
         var studentId = BuildStudentId(user.Id);
+        var enrolledCount = await _db.Enrollments.CountAsync(e => e.UserId == user.Id, ct);
+        var certCount = await _db.CourseCertificates.CountAsync(c => c.UserId == user.Id, ct);
+
+        var logoPath = Path.Combine(_environment.WebRootPath, "images", "logo.jpg");
+        var hasLogo = System.IO.File.Exists(logoPath);
+
+        string? photoPath = null;
+        if (!string.IsNullOrWhiteSpace(user.ProfilePhotoUrl) &&
+            user.ProfilePhotoUrl.StartsWith("/uploads/profiles/", StringComparison.OrdinalIgnoreCase))
+        {
+            var candidate = Path.Combine(
+                _environment.WebRootPath,
+                user.ProfilePhotoUrl.TrimStart('/').Replace('/', Path.DirectorySeparatorChar));
+            var ext = Path.GetExtension(candidate);
+            if (System.IO.File.Exists(candidate) &&
+                (ext.Equals(".jpg", StringComparison.OrdinalIgnoreCase) ||
+                 ext.Equals(".jpeg", StringComparison.OrdinalIgnoreCase) ||
+                 ext.Equals(".png", StringComparison.OrdinalIgnoreCase)))
+            {
+                photoPath = candidate;
+            }
+        }
+
+        var initials = string.Join("", user.FullName
+            .Split(' ', StringSplitOptions.RemoveEmptyEntries)
+            .Take(2)
+            .Select(part => part[..1].ToUpperInvariant()));
+        if (string.IsNullOrWhiteSpace(initials)) initials = "SD";
+
         QuestPDF.Settings.License = LicenseType.Community;
         var pdf = Document.Create(document =>
         {
             document.Page(page =>
             {
                 page.Size(PageSizes.A6.Landscape());
-                page.Margin(24);
-                page.PageColor(Colors.White);
-                page.Content().Border(2).BorderColor("#6F5CB3").Padding(18).Column(column =>
+                page.Margin(14);
+                page.PageColor("#F4F1FF");
+
+                page.Content().Border(1.5f).BorderColor("#5B47B8").Background("#FFFFFF").Column(root =>
                 {
-                    column.Spacing(8);
-                    column.Item().Text("SADAACHAR").FontSize(16).Bold().FontColor("#59459A");
-                    column.Item().Text("STUDENT IDENTITY CARD").FontSize(10).Bold().FontColor("#625C76");
-                    column.Item().PaddingTop(10).Text(user.FullName).FontSize(20).Bold();
-                    column.Item().Text(text =>
+                    // Rich Indigo Header Band
+                    root.Item().Background("#2E2170").PaddingHorizontal(14).PaddingVertical(9).Row(header =>
                     {
-                        text.Span("Student ID: ").SemiBold();
-                        text.Span(studentId);
+                        if (hasLogo)
+                        {
+                            header.ConstantItem(34).Height(34).Background("#FFFFFF").Padding(2).AlignMiddle().AlignCenter()
+                                .Image(logoPath).FitArea();
+                            header.ConstantItem(8);
+                        }
+
+                        header.RelativeItem().Column(brand =>
+                        {
+                            brand.Item().Text("SADAACHAR").FontSize(13).Bold().FontColor("#FFFFFF");
+                            brand.Item().Text("Education Without Barriers.").FontSize(7.5f).FontColor("#D8D0FF");
+                        });
+
+                        header.AutoItem().AlignMiddle().Background("#F2B705").PaddingHorizontal(8).PaddingVertical(4)
+                            .Text("DIGITAL STUDENT ID").FontSize(7.5f).Bold().FontColor("#1D1542");
                     });
-                    column.Item().Text(text =>
+
+                    // Gold Accent Bar
+                    root.Item().Height(2.5f).Background("#F2B705");
+
+                    // Main Card Body
+                    root.Item().Padding(12).Row(body =>
                     {
-                        text.Span("Email: ").SemiBold();
-                        text.Span(user.Email ?? "");
+                        // Left Portrait + Category Column
+                        body.ConstantItem(82).Column(left =>
+                        {
+                            left.Spacing(6);
+                            if (photoPath is not null)
+                            {
+                                left.Item().Height(86).Border(1.5f).BorderColor("#6F5CB3").Background("#F6F4FF")
+                                    .AlignCenter().AlignMiddle().Image(photoPath).FitArea();
+                            }
+                            else
+                            {
+                                left.Item().Height(86).Border(1.5f).BorderColor("#6F5CB3").Background("#ECE7FF")
+                                    .AlignCenter().AlignMiddle()
+                                    .Text(initials).FontSize(24).Bold().FontColor("#3A2A82");
+                            }
+
+                            left.Item().Background("#EDE9FE").Border(1).BorderColor("#C7BAFA").PaddingVertical(3).PaddingHorizontal(6)
+                                .AlignCenter().Text($"CATEGORY {user.StudentCategory}").FontSize(7.5f).Bold().FontColor("#3A2A82");
+                        });
+
+                        body.ConstantItem(12);
+
+                        // Right Identity & Academic Details
+                        body.RelativeItem().Column(info =>
+                        {
+                            info.Spacing(4);
+                            info.Item().Text(user.FullName).FontSize(15).Bold().FontColor("#17142B");
+                            info.Item().Text($"Verified Inclusive Learner · Member since {user.CreatedAtUtc.ToLocalTime():MMM yyyy}")
+                                .FontSize(7.5f).SemiBold().FontColor("#157347");
+
+                            info.Item().PaddingVertical(3).LineHorizontal(0.8f).LineColor("#E6E1F7");
+
+                            void AddField(string label, string value)
+                            {
+                                info.Item().Row(r =>
+                                {
+                                    r.ConstantItem(78).Text(label).FontSize(8).SemiBold().FontColor("#625C76");
+                                    r.RelativeItem().Text(value).FontSize(8.5f).Bold().FontColor("#1D1A31");
+                                });
+                            }
+
+                            AddField("Student ID", studentId);
+                            AddField("Email", user.Email ?? "—");
+                            if (!string.IsNullOrWhiteSpace(user.PhoneNumber))
+                                AddField("Phone", user.PhoneNumber);
+                            AddField("Accommodation", user.Disability.ToString());
+                            AddField("Academic Record", $"{enrolledCount} Course{(enrolledCount == 1 ? "" : "s")} · {certCount} Certificate{(certCount == 1 ? "" : "s")}");
+                        });
                     });
-                    column.Item().Text(text =>
-                    {
-                        text.Span("Category: ").SemiBold();
-                        text.Span(user.StudentCategory);
-                    });
-                    column.Item().PaddingTop(8).Text("Education Without Barriers").FontSize(9).FontColor("#625C76");
+
+                    // Footer Security & Compliance Strip
+                    root.Item().ExtendVertical().AlignBottom().Background("#F2EFFC").BorderTop(0.8f).BorderColor("#DDD6F6")
+                        .PaddingHorizontal(14).PaddingVertical(6).Row(footer =>
+                        {
+                            footer.RelativeItem().Text("RPwD Act 2016 · WCAG 2.2 AA · DPDP Act 2023")
+                                .FontSize(6.5f).FontColor("#5E567B");
+                            footer.AutoItem().Text($"REF: {studentId} · AUTHORIZED CARD")
+                                .FontSize(6.5f).Bold().FontColor("#3A2A82");
+                        });
                 });
             });
         }).GeneratePdf();
@@ -478,6 +690,81 @@ public class AccountController : Controller
         return RedirectToAction(nameof(Profile));
     }
 
+    private void DeleteUserProfilePhotoFiles(string userId)
+    {
+        var uploadDirectory = Path.Combine(_environment.WebRootPath, "uploads", "profiles");
+        if (!Directory.Exists(uploadDirectory)) return;
+
+        foreach (var existingFile in Directory.GetFiles(uploadDirectory, $"{userId}*"))
+        {
+            try { System.IO.File.Delete(existingFile); } catch { }
+        }
+    }
+
+    private async Task<(bool Success, string Message)> SaveProfilePhotoAsync(
+        ApplicationUser user,
+        IFormFile? photo,
+        CancellationToken ct)
+    {
+        if (photo is null || photo.Length == 0)
+            return (false, "Choose a photo to upload.");
+
+        var allowedExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".jpg", ".jpeg", ".png", ".webp" };
+        var extension = Path.GetExtension(photo.FileName);
+        if (!allowedExtensions.Contains(extension) || photo.Length > 5 * 1024 * 1024)
+            return (false, "Upload a JPG, PNG, or WebP photo no larger than 5 MB.");
+
+        var uploadDirectory = Path.Combine(_environment.WebRootPath, "uploads", "profiles");
+        Directory.CreateDirectory(uploadDirectory);
+        DeleteUserProfilePhotoFiles(user.Id);
+
+        var fileName = $"{user.Id}-{DateTimeOffset.UtcNow.ToUnixTimeSeconds()}{extension.ToLowerInvariant()}";
+        var filePath = Path.Combine(uploadDirectory, fileName);
+        await using (var stream = System.IO.File.Create(filePath))
+        {
+            await photo.CopyToAsync(stream, ct);
+        }
+
+        user.ProfilePhotoUrl = $"/uploads/profiles/{fileName}";
+        var result = await _userManager.UpdateAsync(user);
+        if (!result.Succeeded)
+            return (false, "The photo could not be saved.");
+
+        await _signInManager.RefreshSignInAsync(user);
+        return (true, "Your profile photo has been updated.");
+    }
+
+    private async Task<object> BuildCurrentUserPayloadAsync(ApplicationUser user, CancellationToken ct)
+    {
+        var enrolledCourseCount = await _db.Enrollments.CountAsync(e => e.UserId == user.Id, ct);
+        var earnedCertificateCount = await _db.CourseCertificates.CountAsync(c => c.UserId == user.Id, ct);
+        var completedLessonsCount = await _db.LearningActivities
+            .Where(a => a.UserId == user.Id && a.IsCompleted && a.LessonId.HasValue)
+            .Select(a => a.LessonId!.Value)
+            .Distinct()
+            .CountAsync(ct);
+
+        return new
+        {
+            user.Id,
+            user.FullName,
+            user.Email,
+            PhoneNumber = user.PhoneNumber ?? string.Empty,
+            Role = user.Role.ToString(),
+            Disability = user.Disability.ToString(),
+            DisabilityValue = (int)user.Disability,
+            user.StudentCategory,
+            StudentId = BuildStudentId(user.Id),
+            user.ProfilePhotoUrl,
+            user.CreatedAtUtc,
+            user.EmailConfirmed,
+            user.TwoFactorEnabled,
+            EnrolledCourseCount = enrolledCourseCount,
+            CompletedLessonsCount = completedLessonsCount,
+            EarnedCertificateCount = earnedCertificateCount
+        };
+    }
+
     private static string BuildStudentId(string userId)
     {
         var suffix = userId.Replace("-", "", StringComparison.Ordinal).ToUpperInvariant();
@@ -539,7 +826,9 @@ public class AccountController : Controller
         {
             FullName = user.FullName,
             Email = user.Email ?? string.Empty,
+            PhoneNumber = user.PhoneNumber ?? string.Empty,
             Role = user.Role.ToString(),
+            Disability = user.Disability,
             UserId = user.Id,
             StudentId = BuildStudentId(user.Id),
             ProfilePhotoUrl = user.ProfilePhotoUrl,
@@ -553,6 +842,9 @@ public class AccountController : Controller
             Edit = edit ?? new ProfileEditInput
             {
                 FullName = user.FullName,
+                Email = user.Email ?? string.Empty,
+                PhoneNumber = user.PhoneNumber,
+                Disability = user.Disability,
                 StudentCategory = user.StudentCategory
             },
             Password = password ?? new ChangePasswordInput(),

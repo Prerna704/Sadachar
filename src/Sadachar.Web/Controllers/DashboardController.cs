@@ -26,8 +26,10 @@ public class DashboardController(ApplicationDbContext db, NotificationService no
             return View("Student", await BuildStudentDashboardAsync(UserId, ct));
         if (User.IsInRole(nameof(UserRole.Parent)))
             return View("Parent", await BuildParentDashboardAsync(UserId, ct));
-        if (User.IsInRole(nameof(UserRole.Teacher)) || User.IsInRole(nameof(UserRole.Volunteer)))
-            return View("Teacher", await BuildVolunteerDashboardAsync(UserId, ct));
+        if (User.IsInRole(nameof(UserRole.Teacher)))
+            return View("Teacher", await BuildTeacherDashboardAsync(UserId, ct));
+        if (User.IsInRole(nameof(UserRole.Volunteer)))
+            return View("Volunteer", await BuildVolunteerDashboardAsync(UserId, ct));
         if (User.IsInRole(nameof(UserRole.Admin)))
             return View("Admin", await BuildAdminDashboardAsync(ct));
 
@@ -103,7 +105,7 @@ public class DashboardController(ApplicationDbContext db, NotificationService no
     {
         var lesson = await db.Lessons.AsNoTracking()
             .Where(item => item.Id == lessonId)
-            .Select(item => new { item.Id, item.CourseId })
+            .Select(item => new { item.Id, item.CourseId, item.DurationMinutes })
             .FirstOrDefaultAsync(ct);
 
         if (lesson is null) return NotFound();
@@ -113,12 +115,19 @@ public class DashboardController(ApplicationDbContext db, NotificationService no
         if (!await db.LearningActivities.AnyAsync(activity =>
                 activity.UserId == UserId && activity.LessonId == lessonId && activity.IsCompleted, ct))
         {
+            var recordedSeconds = await db.LearningActivities
+                .Where(activity => activity.UserId == UserId && activity.LessonId == lessonId)
+                .SumAsync(activity => activity.ProgressSeconds, ct);
+            var targetSeconds = Math.Max(60, lesson.DurationMinutes * 60);
+            var completionSeconds = Math.Max(0, targetSeconds - recordedSeconds);
+
             db.LearningActivities.Add(new LearningActivity
             {
                 UserId = UserId,
                 CourseId = lesson.CourseId,
                 LessonId = lessonId,
                 Type = "lesson",
+                ProgressSeconds = completionSeconds,
                 ProgressPercent = 100,
                 IsCompleted = true
             });
@@ -339,19 +348,56 @@ public class DashboardController(ApplicationDbContext db, NotificationService no
             .SumAsync(activity => (long)activity.ProgressSeconds, ct);
         var lessonCount = courses.Sum(course => course.LessonCount);
         var completedLessons = courses.Sum(course => course.CompletedLessons);
-        var weekStartUtc = nowUtc.Date.AddDays(-6);
+        var weekStartLocal = DateTime.Now.Date.AddDays(-6);
+        var weekQueryStartUtc = weekStartLocal.AddDays(-1).ToUniversalTime();
         var weeklyRows = await db.LearningActivities.AsNoTracking()
-            .Where(activity => activity.UserId == userId && activity.OccurredAtUtc >= weekStartUtc)
-            .Select(activity => new { activity.OccurredAtUtc, activity.ProgressSeconds })
+            .Where(activity => activity.UserId == userId && activity.OccurredAtUtc >= weekQueryStartUtc)
+            .Select(activity => new
+            {
+                activity.OccurredAtUtc,
+                activity.ProgressSeconds,
+                activity.IsCompleted,
+                activity.Type
+            })
             .ToListAsync(ct);
-        var activitySecondsByDate = weeklyRows
-            .GroupBy(activity => activity.OccurredAtUtc.Date)
-            .ToDictionary(group => group.Key, group => group.Sum(activity => (long)activity.ProgressSeconds));
+        var weeklyQuizzes = await db.QuizAttempts.AsNoTracking()
+            .Where(attempt => attempt.UserId == userId && attempt.AttemptedAtUtc >= weekQueryStartUtc)
+            .Select(attempt => new { attempt.AttemptedAtUtc, attempt.Score })
+            .ToListAsync(ct);
+
+        var rowsByDate = weeklyRows
+            .GroupBy(activity => activity.OccurredAtUtc.ToLocalTime().Date)
+            .ToDictionary(group => group.Key, group => group.ToList());
+        var quizzesByDate = weeklyQuizzes
+            .GroupBy(attempt => attempt.AttemptedAtUtc.ToLocalTime().Date)
+            .ToDictionary(group => group.Key, group => group.ToList());
+
         var weeklyActivity = Enumerable.Range(0, 7)
             .Select(offset =>
             {
-                var date = weekStartUtc.AddDays(offset);
-                return new WeeklyLearningDayViewModel(date, activitySecondsByDate.GetValueOrDefault(date));
+                var date = weekStartLocal.AddDays(offset);
+                var dayRows = rowsByDate.GetValueOrDefault(date) ?? [];
+                var dayQuizzes = quizzesByDate.GetValueOrDefault(date) ?? [];
+                var daySeconds = dayRows.Sum(r => (long)r.ProgressSeconds);
+                var completedItems = dayRows.Count(r => r.IsCompleted);
+                var avgQuizScore = dayQuizzes.Count > 0 ? (int?)Math.Round(dayQuizzes.Average(q => q.Score)) : null;
+
+                var studyPoints = Math.Min(40, (int)Math.Round((daySeconds / 60d) * 1.5));
+                var completionPoints = Math.Min(30, completedItems * 12 + dayRows.Count * 3);
+                var quizPoints = avgQuizScore.HasValue
+                    ? (int)Math.Round(avgQuizScore.Value * 0.30)
+                    : (completedItems > 0 ? 15 : (daySeconds > 0 ? 5 : 0));
+                var perfScore = (daySeconds == 0 && completedItems == 0 && dayQuizzes.Count == 0 && dayRows.Count == 0)
+                    ? 0
+                    : Math.Clamp(studyPoints + completionPoints + quizPoints, 10, 100);
+
+                return new WeeklyLearningDayViewModel(
+                    date,
+                    daySeconds,
+                    completedItems,
+                    dayQuizzes.Count,
+                    avgQuizScore,
+                    perfScore);
             })
             .ToList();
 
@@ -518,6 +564,13 @@ public class DashboardController(ApplicationDbContext db, NotificationService no
             }
         }
 
+        var studentAttendance = await db.AttendanceRecords.AsNoTracking()
+            .Where(a => a.StudentUserId == userId)
+            .Select(a => a.Status)
+            .ToListAsync(ct);
+        var studentAttTotal = studentAttendance.Count;
+        var studentAttPresent = studentAttendance.Count(s => s is "Present" or "Late");
+
         return new StudentDashboardViewModel
         {
             FullName = fullName,
@@ -535,7 +588,9 @@ public class DashboardController(ApplicationDbContext db, NotificationService no
             ResourceCount = resourceCount,
             OpenSupportTicketCount = openTickets,
             OverallProgress = lessonCount == 0 ? 0 : (int)Math.Floor(100d * completedLessons / lessonCount),
-            LearningHours = Math.Round(totalSeconds / 3600d, 1)
+            LearningHours = Math.Round(totalSeconds / 3600d, 1),
+            AttendancePresentCount = studentAttPresent,
+            AttendanceTotalCount = studentAttTotal
         };
     }
 
@@ -642,7 +697,595 @@ public class DashboardController(ApplicationDbContext db, NotificationService no
         };
     }
 
-    [Authorize(Roles = "Teacher")]
+    [Authorize(Roles = "Teacher,Admin")]
+    [HttpPost("UpdateStudentCategory")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> UpdateStudentCategory(string studentId, string studentCategory, string? returnTab = null, CancellationToken ct = default)
+    {
+        var category = studentCategory?.Trim().ToUpperInvariant();
+        if (category is not ("A" or "B" or "C"))
+        {
+            TempData["TeacherFeedback"] = "Select a valid student category (A, B, or C).";
+            return Redirect("/Dashboard#roster");
+        }
+
+        var student = await db.Users.FirstOrDefaultAsync(
+            u => u.Id == studentId && u.IsActive && u.Role == UserRole.Student, ct);
+        if (student is null)
+        {
+            TempData["TeacherFeedback"] = "Student account not found.";
+            return Redirect("/Dashboard#roster");
+        }
+
+        student.StudentCategory = category;
+        await db.SaveChangesAsync(ct);
+        TempData["TeacherFeedback"] = $"{student.FullName} is now assigned to Category {category}.";
+        return Redirect(string.IsNullOrWhiteSpace(returnTab) ? "/Dashboard#roster" : $"/Dashboard#{returnTab}");
+    }
+
+    [Authorize(Roles = "Teacher,Admin")]
+    [HttpPost("ToggleStudentAssignment")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> ToggleStudentAssignment(string studentId, CancellationToken ct)
+    {
+        var student = await db.Users.AsNoTracking()
+            .Where(u => u.Id == studentId && u.IsActive && u.Role == UserRole.Student)
+            .Select(u => new { u.Id, u.FullName })
+            .FirstOrDefaultAsync(ct);
+        if (student is null)
+        {
+            TempData["TeacherFeedback"] = "Student account not found.";
+            return Redirect("/Dashboard#roster");
+        }
+
+        var existing = await db.VolunteerStudentAssignments
+            .FirstOrDefaultAsync(a => a.VolunteerUserId == UserId && a.StudentUserId == studentId, ct);
+        if (existing is not null)
+        {
+            db.VolunteerStudentAssignments.Remove(existing);
+            await db.SaveChangesAsync(ct);
+            TempData["TeacherFeedback"] = $"{student.FullName} removed from your assigned cohort.";
+        }
+        else
+        {
+            db.VolunteerStudentAssignments.Add(new VolunteerStudentAssignment
+            {
+                VolunteerUserId = UserId,
+                StudentUserId = studentId
+            });
+            await db.SaveChangesAsync(ct);
+            TempData["TeacherFeedback"] = $"{student.FullName} added to your assigned cohort.";
+        }
+
+        return Redirect("/Dashboard#roster");
+    }
+
+    [Authorize(Roles = "Teacher,Admin")]
+    [HttpPost("UpdateStudentClass")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> UpdateStudentClass(string studentId, string classLevel, CancellationToken ct = default)
+    {
+        classLevel = classLevel?.Trim() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(classLevel) || classLevel.Length > 60)
+        {
+            TempData["TeacherFeedback"] = "Select a valid class.";
+            return Redirect("/Dashboard#roster");
+        }
+
+        var student = await db.Users.FirstOrDefaultAsync(
+            u => u.Id == studentId && u.IsActive && u.Role == UserRole.Student, ct);
+        if (student is null)
+        {
+            TempData["TeacherFeedback"] = "Student account not found.";
+            return Redirect("/Dashboard#roster");
+        }
+
+        student.ClassLevel = classLevel;
+        await db.SaveChangesAsync(ct);
+        TempData["TeacherFeedback"] = $"{student.FullName} assigned to {classLevel}.";
+        return Redirect("/Dashboard#roster");
+    }
+
+    [Authorize(Roles = "Teacher,Admin")]
+    [HttpPost("MarkSingleAttendance")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> MarkSingleAttendance(string studentId, string status, Guid? courseId, DateTime? attendanceDate, string? remarks, string? returnTab = null, CancellationToken ct = default)
+    {
+        var normalizedStatus = status?.Trim() switch
+        {
+            "Present" => "Present",
+            "Absent" => "Absent",
+            "Late" => "Late",
+            "Excused" => "Excused",
+            _ => null
+        };
+        if (normalizedStatus is null)
+        {
+            TempData["TeacherFeedback"] = "Select a valid attendance status.";
+            return Redirect("/Dashboard#attendance");
+        }
+
+        var student = await db.Users.AsNoTracking()
+            .Where(u => u.Id == studentId && u.IsActive && u.Role == UserRole.Student)
+            .Select(u => new { u.Id, u.FullName, u.ClassLevel })
+            .FirstOrDefaultAsync(ct);
+        if (student is null)
+        {
+            TempData["TeacherFeedback"] = "Student account not found.";
+            return Redirect("/Dashboard#attendance");
+        }
+
+        var day = (attendanceDate ?? DateTime.Now).Date;
+        var existing = await db.AttendanceRecords.FirstOrDefaultAsync(a =>
+            a.StudentUserId == student.Id && a.AttendanceDate == day && a.CourseId == courseId, ct);
+        if (existing is null)
+        {
+            db.AttendanceRecords.Add(new AttendanceRecord
+            {
+                StudentUserId = student.Id,
+                TeacherUserId = UserId,
+                CourseId = courseId,
+                ClassLevel = student.ClassLevel,
+                AttendanceDate = day,
+                Status = normalizedStatus,
+                Remarks = remarks?.Trim()
+            });
+        }
+        else
+        {
+            existing.TeacherUserId = UserId;
+            existing.ClassLevel = student.ClassLevel;
+            existing.Status = normalizedStatus;
+            existing.Remarks = remarks?.Trim();
+            existing.RecordedAtUtc = DateTime.UtcNow;
+        }
+
+        await db.SaveChangesAsync(ct);
+        TempData["TeacherFeedback"] = $"{student.FullName} marked {normalizedStatus} for {day:MMM d, yyyy}.";
+        return Redirect(string.IsNullOrWhiteSpace(returnTab) ? "/Dashboard#attendance" : $"/Dashboard#{returnTab}");
+    }
+
+    [Authorize(Roles = "Teacher,Admin")]
+    [HttpPost("MarkClassAttendance")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> MarkClassAttendance(
+        DateTime attendanceDate,
+        string classLevel,
+        Guid? courseId,
+        Dictionary<string, string> statuses,
+        Dictionary<string, string>? remarks,
+        CancellationToken ct = default)
+    {
+        if (statuses is null || statuses.Count == 0)
+        {
+            TempData["TeacherFeedback"] = "Select at least one student to record attendance.";
+            return Redirect("/Dashboard#attendance");
+        }
+
+        var day = (attendanceDate == default ? DateTime.Now : attendanceDate).Date;
+        var studentIds = statuses.Keys.ToArray();
+        var studentsById = await db.Users.AsNoTracking()
+            .Where(u => studentIds.Contains(u.Id) && u.IsActive && u.Role == UserRole.Student)
+            .ToDictionaryAsync(u => u.Id, u => u, ct);
+
+        var existingRows = await db.AttendanceRecords
+            .Where(a => studentIds.Contains(a.StudentUserId) && a.AttendanceDate == day && a.CourseId == courseId)
+            .ToListAsync(ct);
+        var existingByStudent = existingRows.ToDictionary(x => x.StudentUserId);
+
+        int savedCount = 0;
+        foreach (var (sid, rawStatus) in statuses)
+        {
+            if (!studentsById.TryGetValue(sid, out var student)) continue;
+            var normalized = rawStatus?.Trim() switch
+            {
+                "Present" => "Present",
+                "Absent" => "Absent",
+                "Late" => "Late",
+                "Excused" => "Excused",
+                _ => null
+            };
+            if (normalized is null) continue;
+
+            var note = remarks is not null && remarks.TryGetValue(sid, out var r) ? r?.Trim() : null;
+            var targetClass = string.IsNullOrWhiteSpace(classLevel) || classLevel == "All Classes"
+                ? student.ClassLevel
+                : classLevel.Trim();
+
+            if (existingByStudent.TryGetValue(sid, out var existing))
+            {
+                existing.TeacherUserId = UserId;
+                existing.ClassLevel = targetClass;
+                existing.Status = normalized;
+                existing.Remarks = note;
+                existing.RecordedAtUtc = DateTime.UtcNow;
+            }
+            else
+            {
+                db.AttendanceRecords.Add(new AttendanceRecord
+                {
+                    StudentUserId = sid,
+                    TeacherUserId = UserId,
+                    CourseId = courseId,
+                    ClassLevel = targetClass,
+                    AttendanceDate = day,
+                    Status = normalized,
+                    Remarks = note
+                });
+            }
+            savedCount++;
+        }
+
+        await db.SaveChangesAsync(ct);
+        TempData["TeacherFeedback"] = $"Saved attendance for {savedCount} learner(s) on {day:MMM d, yyyy}.";
+        return Redirect("/Dashboard#attendance");
+    }
+
+    [Authorize(Roles = "Teacher,Admin")]
+    [HttpPost("TeacherCreateCourse")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> TeacherCreateCourse(string title, string subject, string targetClass, string description, CancellationToken ct)
+    {
+        title = title?.Trim() ?? string.Empty;
+        subject = subject?.Trim() ?? string.Empty;
+        targetClass = string.IsNullOrWhiteSpace(targetClass) ? "All Classes" : targetClass.Trim();
+        if (targetClass.Length > 60) targetClass = targetClass[..60];
+        description = description?.Trim() ?? string.Empty;
+        if (title.Length < 2 || title.Length > 160 || subject.Length < 2 || subject.Length > 100)
+        {
+            TempData["TeacherFeedback"] = "Enter a valid course title and subject.";
+            return Redirect("/Dashboard#curriculum");
+        }
+
+        var course = new Course { Title = title, Subject = subject, TargetClass = targetClass, Description = description, IsPublished = true };
+        db.Courses.Add(course);
+        await db.SaveChangesAsync(ct);
+        await notifications.NotifyStudentsAsync("course", "New course available", $"{course.Title} ({course.TargetClass}) is now available to explore.", "/#screen-resources", "course", course.Id.ToString(), null, ct);
+        await db.SaveChangesAsync(ct);
+        TempData["TeacherFeedback"] = $"Course \"{course.Title}\" for {course.TargetClass} published.";
+        return Redirect("/Dashboard#curriculum");
+    }
+
+    [Authorize(Roles = "Teacher,Admin")]
+    [HttpPost("TeacherAddLesson")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> TeacherAddLesson(Guid courseId, string title, int order, int durationMinutes, string? videoUrl, string content, string? learningObjectives, CancellationToken ct)
+    {
+        var course = await db.Courses.AsNoTracking().Where(c => c.Id == courseId).Select(c => new { c.Id, c.Title, c.IsPublished }).FirstOrDefaultAsync(ct);
+        title = title?.Trim() ?? string.Empty;
+        if (course is null || title.Length < 2 || title.Length > 160)
+        {
+            TempData["TeacherFeedback"] = "Select a course and enter a valid lesson title.";
+            return Redirect("/Dashboard#curriculum");
+        }
+
+        var trimmedVideo = string.IsNullOrWhiteSpace(videoUrl) ? null : videoUrl.Trim();
+        if (trimmedVideo is not null && !SafeContentUrl(trimmedVideo))
+        {
+            TempData["TeacherFeedback"] = "Video URL must be a valid HTTPS link (e.g. YouTube).";
+            return Redirect("/Dashboard#curriculum");
+        }
+
+        var lesson = new Lesson
+        {
+            CourseId = courseId,
+            Title = title,
+            Order = Math.Max(1, order),
+            DurationMinutes = Math.Clamp(durationMinutes, 1, 300),
+            VideoUrl = trimmedVideo,
+            Content = content?.Trim() ?? string.Empty,
+            LearningObjectives = learningObjectives?.Trim() ?? string.Empty
+        };
+        db.Lessons.Add(lesson);
+        await db.SaveChangesAsync(ct);
+        if (course.IsPublished)
+        {
+            await notifications.NotifyStudentsAsync("lesson", "New lesson available", $"{lesson.Title} was added to {course.Title}.", $"/Dashboard/Lesson/{lesson.Id}", "lesson", lesson.Id.ToString(), courseId, ct);
+            await db.SaveChangesAsync(ct);
+        }
+
+        TempData["TeacherFeedback"] = $"Lesson \"{lesson.Title}\" added to {course.Title}.";
+        return Redirect("/Dashboard#curriculum");
+    }
+
+    [Authorize(Roles = "Teacher,Admin")]
+    [HttpPost("TeacherCreateQuiz")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> TeacherCreateQuiz(Guid courseId, string title, string topic, string question, string option0, string option1, string option2, string option3, int correctOption, CancellationToken ct)
+    {
+        var courseExists = await db.Courses.AnyAsync(c => c.Id == courseId, ct);
+        title = title?.Trim() ?? string.Empty;
+        topic = topic?.Trim() ?? string.Empty;
+        question = question?.Trim() ?? string.Empty;
+        var options = new[] { option0?.Trim(), option1?.Trim(), option2?.Trim(), option3?.Trim() }
+            .Where(o => !string.IsNullOrWhiteSpace(o))
+            .Select(o => o!)
+            .ToArray();
+
+        if (!courseExists || title.Length < 2 || topic.Length < 2 || question.Length < 3 || options.Length < 2 || correctOption < 0 || correctOption >= options.Length)
+        {
+            TempData["TeacherFeedback"] = "Complete the quiz title, topic, question, and at least 2 answer options.";
+            return Redirect("/Dashboard#curriculum");
+        }
+
+        var payload = System.Text.Json.JsonSerializer.Serialize(new[] { new { Question = question, Options = options, CorrectOption = correctOption } });
+        var quiz = new Quiz { CourseId = courseId, Title = title, Topic = topic, QuestionsJson = payload, IsPublished = true };
+        db.Quizzes.Add(quiz);
+        await db.SaveChangesAsync(ct);
+        await notifications.NotifyStudentsAsync("assessment", "New assessment", $"The assessment {quiz.Title} is ready in your course.", "/Dashboard#assignments", "quiz", quiz.Id.ToString(), courseId, ct);
+        await db.SaveChangesAsync(ct);
+        TempData["TeacherFeedback"] = $"Quiz \"{quiz.Title}\" published.";
+        return Redirect("/Dashboard#curriculum");
+    }
+
+    [Authorize(Roles = "Teacher,Admin")]
+    [HttpPost("TeacherCreateAssignment")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> TeacherCreateAssignment(Guid courseId, string title, string description, DateTime dueAtLocal, CancellationToken ct)
+    {
+        var courseExists = await db.Courses.AnyAsync(c => c.Id == courseId, ct);
+        title = title?.Trim() ?? string.Empty;
+        var dueUtc = DateTime.SpecifyKind(dueAtLocal, DateTimeKind.Local).ToUniversalTime();
+        if (!courseExists || title.Length < 2 || dueUtc <= DateTime.UtcNow)
+        {
+            TempData["TeacherFeedback"] = "Choose a course, enter an assignment title, and select a future due date.";
+            return Redirect("/Dashboard#curriculum");
+        }
+
+        var item = new Assignment { CourseId = courseId, Title = title, Description = description?.Trim() ?? "", DueAtUtc = dueUtc, IsPublished = true };
+        db.Assignments.Add(item);
+        await db.SaveChangesAsync(ct);
+        await notifications.NotifyStudentsAsync("assignment", "New assignment", $"{item.Title} is due {item.DueAtUtc.ToLocalTime():g}.", "/Dashboard#assignments", "assignment", item.Id.ToString(), courseId, ct);
+        await db.SaveChangesAsync(ct);
+        TempData["TeacherFeedback"] = $"Assignment \"{item.Title}\" posted.";
+        return Redirect("/Dashboard#curriculum");
+    }
+
+    [Authorize(Roles = "Teacher,Admin")]
+    [HttpPost("TeacherScheduleSession")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> TeacherScheduleSession(Guid? courseId, string title, string type, DateTime startsAtLocal, string? accessNotes, CancellationToken ct)
+    {
+        title = title?.Trim() ?? string.Empty;
+        type = string.IsNullOrWhiteSpace(type) ? "Accessibility session" : type.Trim();
+        var startsUtc = DateTime.SpecifyKind(startsAtLocal, DateTimeKind.Local).ToUniversalTime();
+        if (title.Length < 2 || (courseId.HasValue && !await db.Courses.AnyAsync(c => c.Id == courseId.Value, ct)))
+        {
+            TempData["TeacherFeedback"] = "Enter a valid session title.";
+            return Redirect("/Dashboard#curriculum");
+        }
+
+        db.ScheduleEvents.Add(new ScheduleEvent
+        {
+            CourseId = courseId,
+            Title = title,
+            Type = type,
+            StartsAtUtc = startsUtc,
+            EndsAtUtc = startsUtc.AddHours(1),
+            AccessNotes = accessNotes?.Trim()
+        });
+        await db.SaveChangesAsync(ct);
+        TempData["TeacherFeedback"] = $"Session \"{title}\" scheduled.";
+        return Redirect("/Dashboard#curriculum");
+    }
+
+    private async Task<TeacherDashboardViewModel> BuildTeacherDashboardAsync(string teacherId, CancellationToken ct)
+    {
+        var volunteerView = await BuildVolunteerDashboardAsync(teacherId, ct);
+        var assignedIds = (await db.VolunteerStudentAssignments.AsNoTracking()
+            .Where(a => a.VolunteerUserId == teacherId)
+            .Select(a => a.StudentUserId)
+            .ToListAsync(ct)).ToHashSet(StringComparer.Ordinal);
+
+        var roster = await BuildStudentRosterAsync(assignedIds, ct);
+        var courseRows = await db.Courses.AsNoTracking()
+            .OrderBy(c => c.Title)
+            .Select(c => new
+            {
+                c.Id,
+                c.Title,
+                c.Subject,
+                c.TargetClass,
+                c.Description,
+                c.IsPublished,
+                LessonCount = db.Lessons.Count(l => l.CourseId == c.Id),
+                QuizCount = db.Quizzes.Count(q => q.CourseId == c.Id),
+                AssignmentCount = db.Assignments.Count(a => a.CourseId == c.Id),
+                EnrolledCount = db.Enrollments.Count(e => e.CourseId == c.Id)
+            })
+            .ToListAsync(ct);
+
+        var allEnrollments = await db.Enrollments.AsNoTracking().Select(e => new { e.UserId, e.CourseId }).ToListAsync(ct);
+        var completedLessonsRows = await db.LearningActivities.AsNoTracking()
+            .Where(a => a.IsCompleted && a.LessonId.HasValue && a.CourseId.HasValue)
+            .Select(a => new { a.UserId, CourseId = a.CourseId!.Value, LessonId = a.LessonId!.Value })
+            .Distinct()
+            .ToListAsync(ct);
+
+        var courses = courseRows.Select(c =>
+        {
+            var enrolledUsers = allEnrollments.Where(e => e.CourseId == c.Id).Select(e => e.UserId).Distinct().ToArray();
+            var avgCompletion = 0;
+            if (enrolledUsers.Length > 0 && c.LessonCount > 0)
+            {
+                var totalPct = enrolledUsers.Sum(uid =>
+                {
+                    var done = completedLessonsRows.Count(x => x.UserId == uid && x.CourseId == c.Id);
+                    return (int)Math.Round(100d * done / c.LessonCount);
+                });
+                avgCompletion = (int)Math.Round((double)totalPct / enrolledUsers.Length);
+            }
+
+            return new TeacherCourseOverviewViewModel(
+                c.Id, c.Title, c.Subject, c.TargetClass, c.Description, c.IsPublished,
+                c.LessonCount, c.QuizCount, c.AssignmentCount, c.EnrolledCount, avgCompletion);
+        }).ToList();
+
+        var assignedRoster = roster.Where(r => r.IsAssignedToMe).ToList();
+        var weeklyCohortMinutes = (assignedRoster.Count > 0 ? assignedRoster : roster).Sum(r => r.WeeklyStudyMinutes);
+        var avgQuizScore = volunteerView.Reports.Count > 0
+            ? (int)Math.Round(volunteerView.Reports.Average(r => r.Score))
+            : 0;
+
+        var todayLocal = DateTime.Now.Date;
+        var weekStartLocal = todayLocal.AddDays(-6);
+        var weekQueryStartUtc = weekStartLocal.AddDays(-1).ToUniversalTime();
+        var studentNamesById = roster.ToDictionary(r => r.StudentId, r => r.FullName);
+        var courseTitleById = courses.ToDictionary(c => c.Id, c => c.Title);
+
+        var recentAttRows = await db.AttendanceRecords.AsNoTracking()
+            .OrderByDescending(a => a.AttendanceDate)
+            .ThenByDescending(a => a.RecordedAtUtc)
+            .Take(25)
+            .ToListAsync(ct);
+
+        var todayAttRows = recentAttRows.Where(a => a.AttendanceDate.Date == todayLocal).ToList();
+        var recentAttendance = recentAttRows.Select(a => new AttendanceRecordViewModel(
+            a.Id,
+            a.StudentUserId,
+            studentNamesById.GetValueOrDefault(a.StudentUserId, "Student"),
+            a.ClassLevel,
+            a.CourseId.HasValue ? courseTitleById.GetValueOrDefault(a.CourseId.Value) : null,
+            a.AttendanceDate,
+            a.Status,
+            a.Remarks)).ToList();
+
+        var teacherAttDates = await db.AttendanceRecords.AsNoTracking()
+            .Where(a => a.TeacherUserId == teacherId && a.RecordedAtUtc >= weekQueryStartUtc)
+            .Select(a => new { a.AttendanceDate, a.RecordedAtUtc })
+            .ToListAsync(ct);
+        var coursesCreatedDates = await db.Courses.AsNoTracking()
+            .Where(c => c.CreatedAtUtc >= weekQueryStartUtc)
+            .Select(c => c.CreatedAtUtc)
+            .ToListAsync(ct);
+        var scheduleDates = await db.ScheduleEvents.AsNoTracking()
+            .Where(s => s.StartsAtUtc >= weekQueryStartUtc && s.StartsAtUtc <= DateTime.UtcNow.AddDays(1))
+            .Select(s => s.StartsAtUtc)
+            .ToListAsync(ct);
+
+        var teacherActivity = Enumerable.Range(0, 7).Select(offset =>
+        {
+            var date = weekStartLocal.AddDays(offset);
+            var attCount = teacherAttDates.Count(a => a.AttendanceDate.Date == date || a.RecordedAtUtc.ToLocalTime().Date == date);
+            var sessCount = scheduleDates.Count(d => d.ToLocalTime().Date == date);
+            var contentCount = coursesCreatedDates.Count(d => d.ToLocalTime().Date == date);
+            var score = (attCount == 0 && sessCount == 0 && contentCount == 0)
+                ? 0
+                : Math.Clamp(attCount * 10 + sessCount * 25 + contentCount * 25, 15, 100);
+            return new TeacherActivityDayViewModel(date, sessCount, attCount, contentCount, score);
+        }).ToList();
+
+        return new TeacherDashboardViewModel
+        {
+            FullName = volunteerView.FullName,
+            TotalStudentsCount = roster.Count,
+            AssignedStudentsCount = volunteerView.Students.Count,
+            TotalCoursesCount = courses.Count,
+            TotalLessonsCount = courses.Sum(c => c.LessonCount),
+            TotalQuizzesCount = courses.Sum(c => c.QuizCount),
+            AverageQuizScore = avgQuizScore,
+            WeeklyCohortMinutes = weeklyCohortMinutes,
+            TodayPresentCount = todayAttRows.Count(a => a.Status is "Present" or "Late"),
+            TodayAttendanceCount = todayAttRows.Count,
+            AvailableClasses = SadacharClassCatalog.Options,
+            TeacherActivity = teacherActivity,
+            RecentAttendance = recentAttendance,
+            Students = volunteerView.Students,
+            StudentRoster = roster,
+            Courses = courses,
+            UpcomingActivities = volunteerView.UpcomingActivities,
+            PendingSupportTasks = volunteerView.PendingSupportTasks,
+            Reports = volunteerView.Reports,
+            RecentActivities = volunteerView.RecentActivities,
+            Notifications = volunteerView.Notifications,
+            CourseEngagement = volunteerView.CourseEngagement
+        };
+    }
+
+    private async Task<List<TeacherStudentRosterViewModel>> BuildStudentRosterAsync(HashSet<string> assignedIds, CancellationToken ct)
+    {
+        var studentUsers = await db.Users.AsNoTracking()
+            .Where(u => u.IsActive && u.Role == UserRole.Student)
+            .OrderBy(u => u.FullName)
+            .Select(u => new
+            {
+                u.Id,
+                u.FullName,
+                Email = u.Email ?? "",
+                u.StudentCategory,
+                u.ClassLevel,
+                Disability = u.Disability.ToString(),
+                u.ProfilePhotoUrl
+            })
+            .ToListAsync(ct);
+
+        var studentIds = studentUsers.Select(u => u.Id).ToArray();
+        var progressByStudent = await GetCourseProgressAsync(studentIds, ct);
+        var weekStartUtc = DateTime.Now.Date.AddDays(-6).ToUniversalTime();
+        var weeklySecByUser = await db.LearningActivities.AsNoTracking()
+            .Where(a => studentIds.Contains(a.UserId) && a.OccurredAtUtc >= weekStartUtc)
+            .GroupBy(a => a.UserId)
+            .Select(g => new { UserId = g.Key, Seconds = g.Sum(a => a.ProgressSeconds) })
+            .ToDictionaryAsync(x => x.UserId, x => x.Seconds, ct);
+
+        var latestQuizByUser = await db.QuizAttempts.AsNoTracking()
+            .Where(a => studentIds.Contains(a.UserId))
+            .GroupBy(a => a.UserId)
+            .Select(g => new { UserId = g.Key, Score = g.OrderByDescending(x => x.AttemptedAtUtc).Select(x => (int?)x.Score).FirstOrDefault() })
+            .ToDictionaryAsync(x => x.UserId, x => x.Score, ct);
+
+        var todayDate = DateTime.Now.Date;
+        var attendanceByUser = await db.AttendanceRecords.AsNoTracking()
+            .Where(a => studentIds.Contains(a.StudentUserId))
+            .GroupBy(a => a.StudentUserId)
+            .Select(g => new
+            {
+                UserId = g.Key,
+                Total = g.Count(),
+                Present = g.Count(x => x.Status == "Present" || x.Status == "Late")
+            })
+            .ToDictionaryAsync(x => x.UserId, x => x, ct);
+        var todayStatusByUser = await db.AttendanceRecords.AsNoTracking()
+            .Where(a => studentIds.Contains(a.StudentUserId) && a.AttendanceDate == todayDate)
+            .OrderByDescending(a => a.RecordedAtUtc)
+            .ToListAsync(ct);
+        var latestTodayStatus = todayStatusByUser
+            .GroupBy(a => a.StudentUserId)
+            .ToDictionary(g => g.Key, g => g.First().Status);
+
+        return studentUsers.Select(u =>
+        {
+            var suffix = u.Id.Replace("-", "", StringComparison.Ordinal).ToUpperInvariant();
+            var studentCode = $"SDC-{(suffix.Length > 8 ? suffix[^8..] : suffix)}";
+            var courses = progressByStudent.GetValueOrDefault(u.Id) ?? [];
+            var totalLessons = courses.Sum(c => c.LessonCount);
+            var completedLessons = courses.Sum(c => c.CompletedLessons);
+            var avgProgress = totalLessons == 0 ? 0 : (int)Math.Round(100d * completedLessons / totalLessons);
+            var att = attendanceByUser.GetValueOrDefault(u.Id);
+            var attTotal = att?.Total ?? 0;
+            var attPresent = att?.Present ?? 0;
+            return new TeacherStudentRosterViewModel(
+                u.Id,
+                studentCode,
+                u.FullName,
+                u.Email,
+                u.StudentCategory,
+                u.ClassLevel,
+                u.Disability,
+                u.ProfilePhotoUrl,
+                assignedIds.Contains(u.Id),
+                courses.Count,
+                avgProgress,
+                (int)Math.Round(weeklySecByUser.GetValueOrDefault(u.Id) / 60d),
+                latestQuizByUser.GetValueOrDefault(u.Id),
+                attPresent,
+                attTotal,
+                attTotal == 0 ? 100 : (int)Math.Round(100d * attPresent / attTotal),
+                latestTodayStatus.GetValueOrDefault(u.Id));
+        }).ToList();
+    }
+
+    [Authorize(Roles = "Teacher,Volunteer")]
     [HttpGet("AssignedStudents")]
     public IActionResult AssignedStudents() => Redirect("/Dashboard#students");
 
@@ -655,6 +1298,7 @@ public class DashboardController(ApplicationDbContext db, NotificationService no
         var studentCourseDetails = await GetCourseEngagementAsync(studentIds, studentNames, ct);
         var teacherDetails = await db.Users.AsNoTracking().Where(u => u.Role == UserRole.Teacher || u.Role == UserRole.Volunteer)
             .Select(u => new AdminTeacherSummaryViewModel(u.FullName, u.Email ?? "", db.VolunteerStudentAssignments.Count(a => a.VolunteerUserId == u.Id), u.IsActive)).ToListAsync(ct);
+        var studentRoster = await BuildStudentRosterAsync([], ct);
         return new AdminDashboardViewModel
         {
             TotalStudents = await db.Users.CountAsync(u => u.Role == UserRole.Student, ct),
@@ -666,9 +1310,10 @@ public class DashboardController(ApplicationDbContext db, NotificationService no
             ResolvedGrievances = await db.GrievanceTickets.CountAsync(t => t.Status == TicketStatus.Resolved, ct),
             RecentUsers = recentUsers,
             ResourceCount = await db.LearningResources.CountAsync(ct),
-            AssignmentCount = await db.VolunteerStudentAssignments.CountAsync(ct)
-            ,StudentCourseDetails = studentCourseDetails
-            ,TeacherDetails = teacherDetails
+            AssignmentCount = await db.VolunteerStudentAssignments.CountAsync(ct),
+            StudentCourseDetails = studentCourseDetails,
+            TeacherDetails = teacherDetails,
+            StudentRoster = studentRoster
         };
     }
 

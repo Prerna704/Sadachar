@@ -7,6 +7,7 @@ public class Course
     public Guid Id { get; set; } = Guid.NewGuid();
     [MaxLength(160)] public string Title { get; set; } = string.Empty;
     [MaxLength(100)] public string Subject { get; set; } = string.Empty;
+    [MaxLength(60)] public string TargetClass { get; set; } = "All Classes";
     [MaxLength(2000)] public string Description { get; set; } = string.Empty;
     public bool IsPublished { get; set; }
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
@@ -224,4 +225,33 @@ public class CourseCertificate
     [MaxLength(160)] public string CourseTitle { get; set; } = string.Empty;
     public DateTime CompletedAtUtc { get; set; }
     public DateTime IssuedAtUtc { get; set; } = DateTime.UtcNow;
+}
+
+public static class SadacharClassCatalog
+{
+    public static readonly string[] Options =
+    [
+        "All Classes",
+        "Class 6",
+        "Class 7",
+        "Class 8",
+        "Class 9",
+        "Class 10",
+        "Class 11",
+        "Class 12",
+        "UG / College"
+    ];
+}
+
+public class AttendanceRecord
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    [MaxLength(450)] public string StudentUserId { get; set; } = string.Empty;
+    [MaxLength(450)] public string TeacherUserId { get; set; } = string.Empty;
+    public Guid? CourseId { get; set; }
+    [MaxLength(60)] public string ClassLevel { get; set; } = "All Classes";
+    public DateTime AttendanceDate { get; set; }
+    [MaxLength(20)] public string Status { get; set; } = "Present";
+    [MaxLength(300)] public string? Remarks { get; set; }
+    public DateTime RecordedAtUtc { get; set; } = DateTime.UtcNow;
 }

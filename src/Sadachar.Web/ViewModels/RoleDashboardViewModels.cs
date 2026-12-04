@@ -25,7 +25,13 @@ public sealed record DashboardActivityViewModel(
     string? Topic,
     DateTime OccurredAtUtc);
 
-public sealed record WeeklyLearningDayViewModel(DateTime DateUtc, long ActivitySeconds);
+public sealed record WeeklyLearningDayViewModel(
+    DateTime DateUtc,
+    long ActivitySeconds,
+    int CompletedItemsCount = 0,
+    int QuizzesCount = 0,
+    int? AverageQuizScore = null,
+    int PerformanceScore = 0);
 
 public sealed record PendingAssignmentViewModel(
     Guid Id,
@@ -118,6 +124,11 @@ public sealed class StudentDashboardViewModel
     public int OpenSupportTicketCount { get; init; }
     public int OverallProgress { get; init; }
     public double LearningHours { get; init; }
+    public int AttendancePresentCount { get; init; }
+    public int AttendanceTotalCount { get; init; }
+    public int AttendanceRatePercent => AttendanceTotalCount == 0
+        ? 100
+        : (int)Math.Round(100d * AttendancePresentCount / AttendanceTotalCount);
 }
 
 public sealed class ParentDashboardViewModel
@@ -141,6 +152,81 @@ public sealed class VolunteerDashboardViewModel
     public IReadOnlyList<CourseEngagementViewModel> CourseEngagement { get; init; } = [];
 }
 
+public sealed class TeacherDashboardViewModel
+{
+    public string FullName { get; init; } = string.Empty;
+    public int TotalStudentsCount { get; init; }
+    public int AssignedStudentsCount { get; init; }
+    public int TotalCoursesCount { get; init; }
+    public int TotalLessonsCount { get; init; }
+    public int TotalQuizzesCount { get; init; }
+    public int AverageQuizScore { get; init; }
+    public int WeeklyCohortMinutes { get; init; }
+    public int TodayPresentCount { get; init; }
+    public int TodayAttendanceCount { get; init; }
+    public IReadOnlyList<string> AvailableClasses { get; init; } = [];
+    public IReadOnlyList<TeacherActivityDayViewModel> TeacherActivity { get; init; } = [];
+    public IReadOnlyList<AttendanceRecordViewModel> RecentAttendance { get; init; } = [];
+    public IReadOnlyList<DashboardStudentViewModel> Students { get; init; } = [];
+    public IReadOnlyList<TeacherStudentRosterViewModel> StudentRoster { get; init; } = [];
+    public IReadOnlyList<TeacherCourseOverviewViewModel> Courses { get; init; } = [];
+    public IReadOnlyList<ScheduleItemViewModel> UpcomingActivities { get; init; } = [];
+    public IReadOnlyList<SupportTaskViewModel> PendingSupportTasks { get; init; } = [];
+    public IReadOnlyList<AssessmentReportViewModel> Reports { get; init; } = [];
+    public IReadOnlyList<DashboardActivityViewModel> RecentActivities { get; init; } = [];
+    public IReadOnlyList<AnnouncementViewModel> Notifications { get; init; } = [];
+    public IReadOnlyList<CourseEngagementViewModel> CourseEngagement { get; init; } = [];
+}
+
+public sealed record TeacherActivityDayViewModel(
+    DateTime DateLocal,
+    int SessionsCount,
+    int AttendanceMarkedCount,
+    int ContentItemsCount,
+    int ActivityScore);
+
+public sealed record AttendanceRecordViewModel(
+    Guid Id,
+    string StudentId,
+    string StudentName,
+    string ClassLevel,
+    string? CourseTitle,
+    DateTime AttendanceDate,
+    string Status,
+    string? Remarks);
+
+public sealed record TeacherStudentRosterViewModel(
+    string StudentId,
+    string StudentCode,
+    string FullName,
+    string Email,
+    string StudentCategory,
+    string ClassLevel,
+    string Disability,
+    string? ProfilePhotoUrl,
+    bool IsAssignedToMe,
+    int EnrolledCoursesCount,
+    int AverageProgressPercent,
+    int WeeklyStudyMinutes,
+    int? LatestQuizScore,
+    int AttendancePresentCount,
+    int AttendanceTotalCount,
+    int AttendanceRatePercent,
+    string? TodayStatus = null);
+
+public sealed record TeacherCourseOverviewViewModel(
+    Guid Id,
+    string Title,
+    string Subject,
+    string TargetClass,
+    string Description,
+    bool IsPublished,
+    int LessonCount,
+    int QuizCount,
+    int AssignmentCount,
+    int EnrolledCount,
+    int AverageCompletionPercent);
+
 public sealed class AdminDashboardViewModel
 {
     public int TotalStudents { get; init; }
@@ -155,6 +241,7 @@ public sealed class AdminDashboardViewModel
     public IReadOnlyList<AdminUserSummaryViewModel> RecentUsers { get; init; } = [];
     public IReadOnlyList<CourseEngagementViewModel> StudentCourseDetails { get; init; } = [];
     public IReadOnlyList<AdminTeacherSummaryViewModel> TeacherDetails { get; init; } = [];
+    public IReadOnlyList<TeacherStudentRosterViewModel> StudentRoster { get; init; } = [];
 }
 
 public sealed record AdminUserSummaryViewModel(string FullName, string Email, string Role, DateTime CreatedAtUtc, bool IsActive);

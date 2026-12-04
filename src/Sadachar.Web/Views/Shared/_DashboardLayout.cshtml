@@ -49,6 +49,20 @@
             (Label: "Notifications", Href: "/Notifications", Icon: "bell", Match: "notification"),
             (Label: "Profile Settings", Href: "/Account/Profile", Icon: "user-round", Match: "profile")
         },
+        "Teacher" => new[]
+        {
+            (Label: "Home", Href: "/", Icon: "home", Match: ""),
+            (Label: "Dashboard", Href: "/Dashboard", Icon: "layout-dashboard", Match: ""),
+            (Label: "Take Attendance", Href: "/Dashboard#attendance", Icon: "calendar-days", Match: ""),
+            (Label: "Students & Categories", Href: "/Dashboard#roster", Icon: "users", Match: ""),
+            (Label: "Courses & Curriculum", Href: "/Dashboard#curriculum", Icon: "book-open", Match: ""),
+            (Label: "Student Progress", Href: "/Dashboard#progress", Icon: "chart-no-axes-column-increasing", Match: ""),
+            (Label: "Learning Resources", Href: "/#screen-resources", Icon: "folder-open", Match: ""),
+            (Label: "Reports & SLA", Href: "/Dashboard#reports", Icon: "chart-pie", Match: ""),
+            (Label: "Notifications", Href: "/Dashboard#notifications", Icon: "bell", Match: ""),
+            (Label: "Accessibility Settings", Href: "/#screen-accessibility-settings", Icon: "accessibility", Match: ""),
+            (Label: "Profile Settings", Href: "/Account/Profile", Icon: "user-round", Match: "profile")
+        },
         _ => new[]
         {
             (Label: "Home", Href: "/", Icon: "home", Match: ""),
@@ -72,7 +86,7 @@
     <meta name="theme-color" content="#17172f" />
     <script src="/js/theme.js?v=theme-1"></script>
     <title>@ViewData["Title"] - Sadachar</title>
-    <link rel="stylesheet" href="/css/role-dashboard.css?v=certificates-1" />
+    <link rel="stylesheet" href="/css/role-dashboard.css?v=att-ui-5" />
     <link rel="stylesheet" href="/css/theme.css?v=theme-1" />
 </head>
 <body class="role-dashboard" data-role="@role">
@@ -194,6 +208,6 @@
         </div>
     </div>
     <script src="/js/reader.js?v=reader-1"></script>
-    <script src="/js/role-dashboard.js?v=profile-1"></script>
+    <script src="/js/role-dashboard.js?v=att-ui-5"></script>
 </body>
 </html>

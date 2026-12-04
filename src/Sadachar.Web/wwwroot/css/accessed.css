@@ -1393,3 +1393,136 @@ body.theme-dark .sidebar-user-pill { color: #f4f2ff; background: rgba(255,255,25
     .topbar-actions { margin-left: auto; }
     .app-content { padding: 14px 12px; }
 }
+
+[hidden] { display: none !important; }
+
+/* Interactive LMS Profile Center */
+.lms-profile-cover {
+    height: 92px;
+    background: linear-gradient(135deg, #4d3aa8 0%, #6f5cb3 55%, #8a75d6 100%);
+}
+.lms-profile-card-body { margin-top: -54px; }
+.lms-avatar-ring {
+    position: relative;
+    width: 108px;
+    height: 108px;
+    border-radius: 50%;
+    padding: 4px;
+    background: var(--paper-card, #fff);
+    box-shadow: 0 8px 24px rgba(34, 24, 72, .16);
+}
+.lms-avatar-fallback,
+.lms-avatar-photo {
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+    object-fit: cover;
+    font-size: 2.1rem;
+}
+.lms-avatar-cam-btn {
+    position: absolute;
+    right: 2px;
+    bottom: 2px;
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    border: 2px solid #fff;
+    background: #5b47b8;
+    color: #fff;
+    display: inline-grid;
+    place-items: center;
+    cursor: pointer;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, .2);
+    transition: transform .15s ease, background-color .15s ease;
+}
+.lms-avatar-cam-btn:hover { background: #46349a; transform: scale(1.06); }
+.lms-photo-dropzone {
+    padding: .75rem;
+    border: 1.5px dashed rgba(91, 71, 184, .35);
+    border-radius: 12px;
+    background: rgba(111, 92, 179, .05);
+    transition: border-color .15s ease, background-color .15s ease;
+}
+.lms-photo-dropzone.is-dragover {
+    border-color: #5b47b8;
+    background: rgba(111, 92, 179, .14);
+}
+.lms-profile-stats {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: .5rem;
+    padding: .7rem .5rem;
+    border-radius: 12px;
+    background: rgba(111, 92, 179, .07);
+}
+.lms-profile-stats > div { display: grid; text-align: center; }
+.lms-profile-stats strong { font-size: 1.05rem; color: var(--ink-main, #1d1a31); }
+.lms-profile-stats span { font-size: .72rem; color: var(--ink-muted, #625c76); }
+.lms-profile-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem;
+    border-bottom: 1px solid var(--border-color, #e3def4);
+    padding-bottom: .75rem;
+}
+.lms-profile-tab {
+    border: 1px solid var(--border-color, #ddd6f3);
+    background: transparent;
+    color: var(--ink-main, #2b2547);
+    padding: .48rem .9rem;
+    border-radius: 999px;
+    font-size: .84rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color .15s ease, color .15s ease, border-color .15s ease;
+}
+.lms-profile-tab:hover { border-color: #6f5cb3; background: rgba(111, 92, 179, .08); }
+.lms-profile-tab[aria-selected="true"] {
+    background: #5b47b8;
+    border-color: #5b47b8;
+    color: #fff;
+}
+.lms-pref-check {
+    display: flex;
+    align-items: center;
+    gap: .55rem;
+    padding: .6rem .8rem;
+    border: 1px solid var(--border-color, #e3def4);
+    border-radius: 10px;
+    font-size: .86rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+.lms-pref-check input { width: 1.05rem; height: 1.05rem; accent-color: #5b47b8; }
+.lms-pw-field { position: relative; }
+.lms-pw-field .accessed-input { padding-right: 2.5rem; }
+.lms-pw-toggle {
+    position: absolute;
+    right: .6rem;
+    top: 50%;
+    transform: translateY(-50%);
+    border: 0;
+    background: transparent;
+    color: var(--ink-muted, #625c76);
+    cursor: pointer;
+    padding: .25rem;
+}
+.lms-pw-meter {
+    height: 6px;
+    border-radius: 99px;
+    background: rgba(111, 92, 179, .15);
+    overflow: hidden;
+}
+.lms-pw-meter > span {
+    display: block;
+    height: 100%;
+    width: 0%;
+    transition: width .2s ease, background-color .2s ease;
+}
+.sidebar-user-avatar img,
+.user-avatar img { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
+body.theme-dark .lms-profile-hero-card,
+body.theme-dark #screen-profile .accessed-card { background: #1e1b33 !important; color: #f4f2ff; }
+body.theme-dark .lms-profile-tab { color: #e2ddf8; border-color: rgba(255,255,255,.16); }
+body.theme-dark .lms-profile-stats strong { color: #fff; }
+body.theme-dark .lms-profile-stats span { color: #c7c0e4; }

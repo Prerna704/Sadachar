@@ -138,6 +138,9 @@ using (var scope = app.Services.CreateScope())
         await context.SaveChangesAsync();
     }
     await ResourceCatalogSeeder.SeedAsync(context);
+    var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+    var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole>>();
+    await DatabaseEcosystemSeeder.SeedAsync(context, userManager, roleManager);
 
     var bootstrapEmail = builder.Configuration["BootstrapAdmin:Email"];
     var bootstrapPassword = builder.Configuration["BootstrapAdmin:Password"];

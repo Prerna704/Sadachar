@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using Sadachar.Core.Enums;
 
 namespace Sadachar.Web.ViewModels;
 
@@ -6,7 +7,9 @@ public sealed class ProfilePageViewModel
 {
     public string FullName { get; init; } = string.Empty;
     public string Email { get; init; } = string.Empty;
+    public string PhoneNumber { get; init; } = string.Empty;
     public string Role { get; init; } = string.Empty;
+    public DisabilityType Disability { get; init; } = DisabilityType.None;
     public string UserId { get; init; } = string.Empty;
     public string StudentId { get; init; } = string.Empty;
     public string? ProfilePhotoUrl { get; init; }
@@ -28,6 +31,17 @@ public sealed class ProfileEditInput
     [Required]
     [StringLength(150, MinimumLength = 2)]
     public string FullName { get; set; } = string.Empty;
+
+    [Required]
+    [EmailAddress]
+    [StringLength(150)]
+    public string Email { get; set; } = string.Empty;
+
+    [StringLength(30)]
+    [RegularExpression(@"^[+\d\s().-]*$", ErrorMessage = "Enter a valid phone number.")]
+    public string? PhoneNumber { get; set; }
+
+    public DisabilityType Disability { get; set; } = DisabilityType.None;
 
     [RegularExpression("^[ABC]$", ErrorMessage = "Select category A, B, or C.")]
     public string StudentCategory { get; set; } = "A";
