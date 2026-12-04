@@ -6,54 +6,102 @@ namespace Sadachar.Web.Services;
 
 public static class ResourceCatalogSeeder
 {
-    private static readonly string[] Categories =
-    [
-        "Mathematics", "Science", "English and Communication", "Computer Science and Programming",
-        "General Knowledge", "Competitive Exam Preparation", "Digital Literacy", "Life Skills",
-        "Career Guidance", "Special Education"
-    ];
-
-    private static readonly (string Title, string Description, string Type, string Category, string Subject, string Url, string? Transcript, string Difficulty, int Minutes)[] Resources =
-    [
-        ("NCERT Textbooks", "Official school textbooks from India's National Council of Educational Research and Training.", "PDF study material", "Mathematics", "Mathematics", "https://ncert.nic.in/textbook.php", null, "Beginner", 45),
-        ("Khan Academy Mathematics", "Free video lessons and practice covering mathematics from foundational to advanced topics.", "Video tutorial", "Mathematics", "Mathematics", "https://www.khanacademy.org/math", null, "Beginner", 30),
-        ("Khan Academy Science", "Accessible science lessons, articles, and practice activities for independent learners.", "Interactive exercise", "Science", "Science", "https://www.khanacademy.org/science", null, "Beginner", 30),
-        ("NCERT Science Textbooks", "Official science textbooks with structured explanations and activities.", "PDF study material", "Science", "Science", "https://ncert.nic.in/textbook.php", null, "Intermediate", 45),
-        ("Khan Academy Grammar", "Grammar and communication lessons with videos and practice exercises.", "Interactive exercise", "English and Communication", "English", "https://www.khanacademy.org/humanities/grammar", null, "Beginner", 25),
-        ("SWAYAM Language Courses", "Government-supported courses from Indian universities and institutions.", "External website", "English and Communication", "Communication", "https://swayam.gov.in/", null, "Intermediate", 60),
-        ("NPTEL Programming Courses", "University-level programming and computer science courses from NPTEL.", "Video tutorial", "Computer Science and Programming", "Programming", "https://nptel.ac.in/courses", null, "Intermediate", 60),
-        ("Code.org Learn", "Hands-on coding activities designed to make programming approachable for every learner.", "Interactive exercise", "Computer Science and Programming", "Programming", "https://code.org/learn", null, "Beginner", 30),
-        ("National Digital Library of India", "A trusted discovery portal for books, articles, and learning material.", "External website", "General Knowledge", "General Knowledge", "https://ndl.iitkgp.ac.in/", null, "Intermediate", 30),
-        ("SWAYAM Courses", "Searchable courses from Indian universities and public institutions.", "External website", "Competitive Exam Preparation", "Exam Preparation", "https://swayam.gov.in/", null, "Advanced", 60),
-        ("NPTEL Learning Portal", "Open online courses and lectures useful for technical and competitive preparation.", "Video tutorial", "Competitive Exam Preparation", "Exam Preparation", "https://nptel.ac.in/", null, "Advanced", 60),
-        ("Digital India", "Official digital services and citizen digital literacy information.", "External website", "Digital Literacy", "Digital Literacy", "https://www.digitalindia.gov.in/", null, "Beginner", 20),
-        ("DIKSHA Learning Platform", "National digital infrastructure for school learning resources and courses.", "External website", "Digital Literacy", "Digital Literacy", "https://diksha.gov.in/", null, "Beginner", 30),
-        ("Khan Academy Life Skills", "Practical lessons and tools to support independent learning and everyday decision-making.", "Video tutorial", "Life Skills", "Life Skills", "https://www.khanacademy.org/", null, "Beginner", 20),
-        ("National Career Service", "Government career information, counselling, jobs, and employability services.", "External website", "Career Guidance", "Career Guidance", "https://www.ncs.gov.in/", null, "Beginner", 30),
-        ("SWAYAM Career Courses", "Career-focused learning from recognised Indian institutions.", "External website", "Career Guidance", "Career Guidance", "https://swayam.gov.in/", null, "Intermediate", 45),
-        ("NCERT Inclusive Education Resources", "Official education resources supporting inclusive classrooms and diverse learners.", "External website", "Special Education", "Inclusive Education", "https://ncert.nic.in/division/ie.php", null, "Intermediate", 30),
-        ("Khan Academy Accessibility", "Accessible learning tools and support information for learners and educators.", "External website", "Special Education", "Inclusive Education", "https://www.khanacademy.org/about/accessibility", null, "Beginner", 20),
-        ("NCERT Educational Resources", "Official learning resources for students, teachers, and families.", "External website", "General Knowledge", "General Knowledge", "https://ncert.nic.in/", null, "Beginner", 30),
-        ("NPTEL Soft Skills Courses", "Communication, workplace, and professional development courses from NPTEL.", "Video tutorial", "Life Skills", "Soft Skills", "https://nptel.ac.in/courses", null, "Intermediate", 45)
-    ];
-
     public static async Task SeedAsync(ApplicationDbContext db, CancellationToken cancellationToken = default)
     {
-        foreach (var name in Categories)
+        foreach (var name in LearningResourceCategoryNames.Library)
         {
             if (!await db.ResourceCategories.AnyAsync(c => c.Name == name, cancellationToken))
-                db.ResourceCategories.Add(new ResourceCategory { Name = name, Description = $"Accessible {name.ToLowerInvariant()} resources." });
+                db.ResourceCategories.Add(new ResourceCategory { Name = name, Description = $"Published resources in the {name} library category." });
         }
 
-        foreach (var item in Resources)
+        var resources = new[]
         {
-            if (await db.LearningResources.AnyAsync(r => r.Title == item.Title && r.FileUrl == item.Url, cancellationToken)) continue;
-            db.LearningResources.Add(new LearningResource
+            new LearningResource { Title = "Class 6 Mathematics — Ganita Prakash", Description = "Official NCERT Class 6 Mathematics textbook. Read or download the chapter PDFs from the NCERT portal.", Type = "PDF study material", Category = "Study Materials", Subject = "Mathematics", FileUrl = "https://ncert.nic.in/textbook.php?fegp1=0-10", TranscriptUrl = "https://www.youtube.com/watch?v=9G0m3w4y8Yk" },
+            new LearningResource { Title = "Class 6 Science — Curiosity", Description = "Official NCERT Class 6 Science textbook. Read or download the chapter PDFs from the NCERT portal.", Type = "PDF study material", Category = "Study Materials", Subject = "Science", FileUrl = "https://ncert.nic.in/textbook.php?fecu1=0-12", TranscriptUrl = "https://www.youtube.com/watch?v=2X4Q9uK6iE0" },
+            new LearningResource { Title = "Class 6 English — Poorvi", Description = "Official NCERT Class 6 English textbook. Read or download the chapter PDFs from the NCERT portal.", Type = "PDF study material", Category = "Study Materials", Subject = "English", FileUrl = "https://ncert.nic.in/textbook.php?fepr1=0-5" },
+            new LearningResource { Title = "Class 7 Mathematics — Ganita Prakash", Description = "Official NCERT Class 7 Mathematics textbook. Read or download the chapter PDFs from the NCERT portal.", Type = "PDF study material", Category = "Study Materials", Subject = "Mathematics", FileUrl = "https://ncert.nic.in/textbook.php?gegp1=0-8" },
+            new LearningResource { Title = "Class 7 Science — Curiosity", Description = "Official NCERT Class 7 Science textbook. Read or download the chapter PDFs from the NCERT portal.", Type = "PDF study material", Category = "Study Materials", Subject = "Science", FileUrl = "https://ncert.nic.in/textbook.php?gecu1=0-12" },
+            new LearningResource { Title = "Class 7 English — Poorvi", Description = "Official NCERT Class 7 English textbook. Read or download the chapter PDFs from the NCERT portal.", Type = "PDF study material", Category = "Study Materials", Subject = "English", FileUrl = "https://ncert.nic.in/textbook.php?gepr1=0-5" },
+            new LearningResource { Title = "Class 8 Mathematics — Ganita Prakash Part I", Description = "Official NCERT Class 8 Mathematics textbook. Read or download the chapter PDFs from the NCERT portal.", Type = "PDF study material", Category = "Study Materials", Subject = "Mathematics", FileUrl = "https://ncert.nic.in/textbook.php?hegp1=0-7" },
+            new LearningResource { Title = "Class 8 Science — Curiosity", Description = "Official NCERT Class 8 Science textbook. Read or download the chapter PDFs from the NCERT portal.", Type = "PDF study material", Category = "Study Materials", Subject = "Science", FileUrl = "https://ncert.nic.in/textbook.php?hecu1=0-13" },
+            new LearningResource { Title = "Class 8 English — Poorvi", Description = "Official NCERT Class 8 English textbook. Read or download the chapter PDFs from the NCERT portal.", Type = "PDF study material", Category = "Study Materials", Subject = "English", FileUrl = "https://ncert.nic.in/textbook.php?hepr1=0-5" },
+            new LearningResource { Title = "Class 9 Mathematics — Ganita Manjari", Description = "Official NCERT Class 9 Mathematics textbook. Read or download the chapter PDFs from the NCERT portal.", Type = "PDF study material", Category = "Study Materials", Subject = "Mathematics", FileUrl = "https://ncert.nic.in/textbook.php?iemh1=0-8" },
+            new LearningResource { Title = "Class 9 Science — Exploration", Description = "Official NCERT Class 9 Science textbook. Read or download the chapter PDFs from the NCERT portal.", Type = "PDF study material", Category = "Study Materials", Subject = "Science", FileUrl = "https://ncert.nic.in/textbook.php?iesc1=0-13" },
+            new LearningResource { Title = "Class 9 English — Kaveri", Description = "Official NCERT Class 9 English textbook. Read or download the chapter PDFs from the NCERT portal.", Type = "PDF study material", Category = "Study Materials", Subject = "English", FileUrl = "https://ncert.nic.in/textbook.php?iebe1=0-8" },
+            new LearningResource { Title = "Class 10 Mathematics", Description = "Official NCERT Class 10 Mathematics textbook. Read or download the chapter PDFs from the NCERT portal.", Type = "PDF study material", Category = "Study Materials", Subject = "Mathematics", FileUrl = "https://ncert.nic.in/textbook.php?jemh1=0-14" },
+            new LearningResource { Title = "Class 10 Science", Description = "Official NCERT Class 10 Science textbook. Read or download the chapter PDFs from the NCERT portal.", Type = "PDF study material", Category = "Study Materials", Subject = "Science", FileUrl = "https://ncert.nic.in/textbook.php?jesc1=0-13" },
+            new LearningResource { Title = "Class 10 English — First Flight", Description = "Official NCERT Class 10 English textbook. Read or download the chapter PDFs from the NCERT portal.", Type = "PDF study material", Category = "Study Materials", Subject = "English", FileUrl = "https://ncert.nic.in/textbook.php?jeff1=0-9" },
+
+            // Curated YouTube Video Tutorials for Courses & Study Materials
+            new LearningResource
             {
-                Title = item.Title, Description = item.Description, Type = item.Type, Category = item.Category,
-                Subject = item.Subject, FileUrl = item.Url, TranscriptUrl = item.Transcript, Difficulty = item.Difficulty,
-                EstimatedMinutes = item.Minutes, AccessibilityNotes = "Use captions, transcripts, browser zoom, and screen-reader controls where provided by the source.", IsPublished = true
-            });
+                Title = "Data Structures & Algorithms — Linked Lists & Arrays (YouTube)",
+                Description = "Visual YouTube lecture covering arrays, linked lists, stacks, queues, and recursion with clear captions.",
+                Type = "YouTube Video",
+                Category = "Video Tutorials",
+                Subject = "Computer Science",
+                EstimatedMinutes = 25,
+                AccessibilityNotes = "Auto-captions and structured transcript supported on YouTube.",
+                FileUrl = "https://www.youtube.com/watch?v=RBSGKlAvoiM"
+            },
+            new LearningResource
+            {
+                Title = "Web Technologies — HTML, CSS & WCAG 2.2 Accessibility (YouTube)",
+                Description = "Hands-on YouTube guide to semantic HTML5, modern responsive CSS, and WCAG 2.2 AA accessibility.",
+                Type = "YouTube Video",
+                Category = "Video Tutorials",
+                Subject = "Web Technologies",
+                EstimatedMinutes = 30,
+                AccessibilityNotes = "Includes semantic code walkthroughs and screen-reader examples.",
+                FileUrl = "https://www.youtube.com/watch?v=e2nkq3h1P68"
+            },
+            new LearningResource
+            {
+                Title = "Database Systems — Relational Databases, SQL & Normalization (YouTube)",
+                Description = "Step-by-step YouTube video tutorial on relational schemas, SQL queries, indexing, and normalization.",
+                Type = "YouTube Video",
+                Category = "Video Tutorials",
+                Subject = "Database Systems",
+                EstimatedMinutes = 28,
+                AccessibilityNotes = "Closed captions enabled; beginner-friendly pacing.",
+                FileUrl = "https://www.youtube.com/watch?v=HXV3zeQKqGY"
+            },
+            new LearningResource
+            {
+                Title = "Digital Literacy — Assistive Tech & Screen Reader Essentials (YouTube)",
+                Description = "Practical YouTube walkthrough of digital safety, assistive tools, keyboard navigation, and NVDA basics.",
+                Type = "YouTube Video",
+                Category = "Video Tutorials",
+                Subject = "Digital Literacy",
+                EstimatedMinutes = 18,
+                AccessibilityNotes = "Demonstrates full keyboard-only workflows.",
+                FileUrl = "https://www.youtube.com/watch?v=3f31oufqFSM"
+            },
+            new LearningResource
+            {
+                Title = "Communication Skills — Inclusive & Professional Communication (YouTube)",
+                Description = "Guided YouTube session on effective verbal, non-verbal, and accessible written communication.",
+                Type = "YouTube Video",
+                Category = "Video Tutorials",
+                Subject = "Communication",
+                EstimatedMinutes = 20,
+                AccessibilityNotes = "Clear audio narration with subtitles.",
+                FileUrl = "https://www.youtube.com/watch?v=HAnw168huqA"
+            }
+        };
+
+        foreach (var resource in resources)
+        {
+            resource.IsPublished = true;
+            var existing = await db.LearningResources.FirstOrDefaultAsync(r => r.FileUrl == resource.FileUrl, cancellationToken);
+            if (existing is null)
+            {
+                db.LearningResources.Add(resource);
+            }
+            else if (string.IsNullOrWhiteSpace(existing.TranscriptUrl) && !string.IsNullOrWhiteSpace(resource.TranscriptUrl))
+            {
+                existing.TranscriptUrl = resource.TranscriptUrl;
+            }
         }
 
         await db.SaveChangesAsync(cancellationToken);

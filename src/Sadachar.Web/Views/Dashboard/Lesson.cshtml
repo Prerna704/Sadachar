@@ -1,0 +1,79 @@
+@model Sadachar.Web.ViewModels.LessonDetailsViewModel
+@{
+    Layout = "/Views/Shared/_DashboardLayout.cshtml";
+    ViewData["Title"] = Model.Title;
+    ViewData["DashboardRole"] = "Student";
+}
+
+<section class="dashboard-card dashboard-section dashboard-lesson-page" aria-labelledby="lesson-title" data-lesson-tracker="@Model.Id" data-lesson-has-video="@(string.IsNullOrWhiteSpace(Model.VideoUrl) ? "false" : "true")">
+    <a class="dashboard-text-link" href="/Dashboard#courses">← Back to my courses</a>
+    <div class="dashboard-section-heading">
+        <div><span class="dashboard-eyebrow">@Model.CourseTitle</span><h1 id="lesson-title">@Model.Title</h1></div>
+        <div class="dashboard-lesson-progress"><strong>@Model.CourseProgress% complete</strong><div class="dashboard-progress-track" role="progressbar" aria-label="Course progress" aria-valuenow="@Model.CourseProgress" aria-valuemin="0" aria-valuemax="100"><span style="width:@Model.CourseProgress%"></span></div><small>@Model.CompletedLessons of @Model.TotalLessons lessons complete</small></div>
+    </div>
+    <p class="dashboard-muted">@(Model.DurationMinutes > 0 ? $"{Model.DurationMinutes} minute lesson" : "Lesson")</p>
+    @if (!string.IsNullOrWhiteSpace(Model.VideoUrl))
+    {
+        var youtubeMatch = System.Text.RegularExpressions.Regex.Match(
+            Model.VideoUrl,
+            @"(?:youtube\.com/(?:watch\?(?:.*&)?v=|embed/|shorts/)|youtu\.be/)([A-Za-z0-9_-]{11})",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        if (youtubeMatch.Success)
+        {
+            var ytId = youtubeMatch.Groups[1].Value;
+            <div class="ratio ratio-16x9 mb-3" style="max-width: 900px; border-radius: 12px; overflow: hidden; border: 1px solid var(--dashboard-border);">
+                <iframe src="https://www.youtube.com/embed/@ytId" title="YouTube lesson video: @Model.Title" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>
+            </div>
+            <p class="mb-3"><a class="dashboard-secondary-button" href="@Model.VideoUrl" target="_blank" rel="noopener noreferrer">Watch on YouTube <span aria-hidden="true">↗</span></a></p>
+        }
+        else
+        {
+            <video class="dashboard-video" controls preload="metadata" aria-label="Lesson video: @Model.Title">
+                <source src="@Model.VideoUrl" />
+                @if (!string.IsNullOrWhiteSpace(Model.TranscriptUrl) && Model.TranscriptUrl.EndsWith(".vtt", StringComparison.OrdinalIgnoreCase))
+                {
+                    <track kind="captions" src="@Model.TranscriptUrl" srclang="en" label="English captions" />
+                }
+                <a href="@Model.VideoUrl" target="_blank" rel="noopener noreferrer">Open the lesson video</a>
+            </video>
+            <p class="dashboard-muted">Use the video controls to pause, seek, change volume, or enable captions when available.</p>
+        }
+    }
+    @if (!string.IsNullOrWhiteSpace(Model.Content))
+    {
+        <section class="dashboard-lesson-block" aria-labelledby="lesson-description-heading"><h2 id="lesson-description-heading">About this lesson</h2><div class="dashboard-lesson-content">@Model.Content</div></section>
+    }
+    @if (!string.IsNullOrWhiteSpace(Model.LearningObjectives))
+    {
+        <section class="dashboard-lesson-block" aria-labelledby="lesson-objectives-heading"><h2 id="lesson-objectives-heading">Learning objectives</h2><ul>@foreach (var objective in Model.LearningObjectives.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)) { <li>@objective.TrimStart('-', '*', '•', ' ')</li> }</ul></section>
+    }
+    @if (!string.IsNullOrWhiteSpace(Model.TranscriptUrl))
+    {
+        <p><a class="dashboard-text-link" href="@Model.TranscriptUrl" target="_blank" rel="noopener noreferrer">Open lesson transcript or captions <span aria-hidden="true">↗</span></a></p>
+    }
+    @if (Model.Resources.Count > 0)
+    {
+        <section class="dashboard-lesson-block" aria-labelledby="lesson-resource-heading"><h2 id="lesson-resource-heading">Course notes and resources</h2><ul class="dashboard-lesson-materials">@foreach (var resource in Model.Resources) { <li><span><strong>@resource.Title</strong><small>@(string.IsNullOrWhiteSpace(resource.Description) ? resource.Type : resource.Description)</small></span>@if (!string.IsNullOrWhiteSpace(resource.FileUrl)) { <a href="@resource.FileUrl" target="_blank" rel="noopener noreferrer" download="@resource.FileName">Open resource</a> }</li> }</ul></section>
+    }
+    @if (Model.Quizzes.Count > 0)
+    {
+        <section class="dashboard-lesson-block" aria-labelledby="lesson-quizzes-heading"><h2 id="lesson-quizzes-heading">Quizzes for @Model.CourseTitle</h2><ul class="dashboard-lesson-materials">@foreach (var quiz in Model.Quizzes) { <li><span><strong>@quiz.Title</strong><small>@quiz.Topic</small></span><a href="/?quiz=@quiz.Id">View quiz</a></li> }</ul></section>
+    }
+    @if (Model.IsCompleted)
+    {
+        <p class="dashboard-complete-message" role="status">This lesson is recorded as complete.</p>
+    }
+    else
+    {
+        <form asp-action="MarkLessonCompleted" asp-route-lessonId="@Model.Id" method="post"><button type="submit" class="dashboard-primary-button">Mark as complete</button></form>
+    }
+    <nav class="dashboard-lesson-navigation" aria-label="Lesson navigation">
+        @if (Model.PreviousLessonId is Guid previous) { <a class="dashboard-secondary-button" href="/Dashboard/Lesson/@previous">← Previous lesson</a> } else { <span></span> }
+        @if (Model.NextLessonId is Guid next) { <a class="dashboard-primary-button" href="/Dashboard/Lesson/@next">Next lesson →</a> }
+    </nav>
+</section>
+
+<aside class="dashboard-card dashboard-section dashboard-lesson-outline" aria-labelledby="lesson-outline-title">
+    <div class="dashboard-section-heading"><div><span class="dashboard-eyebrow">COURSE CONTENT</span><h2 id="lesson-outline-title">Lessons</h2></div><span class="dashboard-muted">@Model.TotalLessons total</span></div>
+    <ol>@foreach (var lesson in Model.Lessons) { <li class="@(lesson.Id == Model.Id ? "is-current" : "")"><a href="/Dashboard/Lesson/@lesson.Id"><span>@(lesson.IsCompleted ? "✓" : "•")</span>@lesson.Title</a>@if (lesson.IsCompleted) { <small>Completed</small> }</li> }</ol>
+</aside>

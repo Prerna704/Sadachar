@@ -1,0 +1,618 @@
+@model Sadachar.Web.ViewModels.TeacherDashboardViewModel
+@{
+    Layout = "/Views/Shared/_DashboardLayout.cshtml";
+    ViewData["Title"] = "Teacher dashboard";
+    ViewData["DashboardRole"] = "Teacher";
+    ViewData["DashboardName"] = Model.FullName;
+    var teacherFeedback = TempData["TeacherFeedback"] as string;
+}
+
+<section class="dashboard-welcome" aria-labelledby="teacher-welcome-heading">
+    <div>
+        <span class="dashboard-eyebrow">FACULTY LMS WORKSPACE</span>
+        <h2 id="teacher-welcome-heading">Welcome, @Model.FullName</h2>
+        <p>Manage courses, publish lessons &amp; quizzes, monitor student progress, and assign Student Categories (A / B / C).</p>
+        <div class="teacher-hero-actions">
+            <a class="dashboard-primary-button" href="#attendance" data-teacher-jump="attendance">Take Attendance</a>
+            <a class="dashboard-secondary-button" href="#roster" data-teacher-jump="roster">Students, Classes &amp; Categories</a>
+            <a class="dashboard-secondary-button" href="#curriculum" data-teacher-jump="curriculum">+ Course / Lesson / Quiz</a>
+            <a class="dashboard-secondary-button" href="/#screen-resources">Course Catalog ↗</a>
+        </div>
+    </div>
+    <div class="dashboard-welcome-art dashboard-welcome-teacher" aria-hidden="true"><span>Teach</span><span>Guide</span><span>Empower</span></div>
+</section>
+
+@if (!string.IsNullOrWhiteSpace(teacherFeedback))
+{
+    <p class="profile-feedback" role="status">@teacherFeedback</p>
+}
+
+<section class="dashboard-metrics" aria-label="Teacher LMS overview">
+    <article class="dashboard-metric"><span class="dashboard-metric-icon" aria-hidden="true">01</span><div><strong>@Model.AssignedStudentsCount / @Model.TotalStudentsCount</strong><span>Cohort / Total students</span></div></article>
+    <article class="dashboard-metric"><span class="dashboard-metric-icon" aria-hidden="true">02</span><div><strong>@Model.TotalCoursesCount</strong><span>Courses (@Model.TotalLessonsCount lessons)</span></div></article>
+    <article class="dashboard-metric"><span class="dashboard-metric-icon" aria-hidden="true">03</span><div><strong>@Model.TodayPresentCount / @Model.TodayAttendanceCount</strong><span>Today's attendance</span></div></article>
+    <article class="dashboard-metric"><span class="dashboard-metric-icon" aria-hidden="true">04</span><div><strong>@(Model.AverageQuizScore > 0 ? $"{Model.AverageQuizScore}%" : "—")</strong><span>Avg assessment score</span></div></article>
+</section>
+
+<nav class="profile-tabs" role="tablist" aria-label="Teacher dashboard workspaces">
+    <button type="button" class="profile-tab" role="tab" aria-selected="true" data-teacher-tab="overview">Overview &amp; Activity</button>
+    <button type="button" class="profile-tab" role="tab" aria-selected="false" data-teacher-tab="attendance">Take &amp; Mark Attendance</button>
+    <button type="button" class="profile-tab" role="tab" aria-selected="false" data-teacher-tab="roster">Students, Class &amp; Category (A/B/C)</button>
+    <button type="button" class="profile-tab" role="tab" aria-selected="false" data-teacher-tab="curriculum">Courses &amp; Curriculum</button>
+    <button type="button" class="profile-tab" role="tab" aria-selected="false" data-teacher-tab="assessments">Assessments &amp; Support SLA</button>
+</nav>
+
+<div class="teacher-panels">
+    <div data-teacher-panel="overview">
+        @{
+            var teacherActiveDays = Model.TeacherActivity.Where(d => d.ActivityScore > 0).ToList();
+            var avgTeacherScore = teacherActiveDays.Count == 0 ? 0 : (int)Math.Round(teacherActiveDays.Average(d => d.ActivityScore));
+            var totalMarkedWeek = Model.TeacherActivity.Sum(d => d.AttendanceMarkedCount);
+            var totalSessionsWeek = Model.TeacherActivity.Sum(d => d.SessionsCount);
+            var hasTeacherActivity = Model.TeacherActivity.Any(d => d.ActivityScore > 0);
+        }
+        <section class="dashboard-card dashboard-section" aria-labelledby="teacher-weekly-activity-heading" data-teacher-chart-card>
+            <div class="dashboard-section-heading">
+                <div>
+                    <span class="dashboard-eyebrow">TEACHING MOMENTUM</span>
+                    <h2 id="teacher-weekly-activity-heading">Teacher weekly activity chart</h2>
+                </div>
+                <span class="dashboard-status-pill">@avgTeacherScore% score · @totalMarkedWeek attendance · @totalSessionsWeek sessions</span>
+            </div>
+            <ul class="dashboard-weekly-chart" aria-label="Teacher daily activity score over the past seven days">
+                @foreach (var day in Model.TeacherActivity)
+                {
+                    var barHeight = day.ActivityScore <= 0 ? 0 : Math.Max(10, day.ActivityScore);
+                    var tierClass = day.ActivityScore >= 75 ? "is-tier-high" : day.ActivityScore >= 40 ? "is-tier-mid" : day.ActivityScore > 0 ? "is-tier-low" : "";
+                    var dayLabel = day.DateLocal.ToString("dddd, MMMM d");
+                    var summary = day.ActivityScore == 0
+                        ? $"{dayLabel}: No teaching or attendance actions recorded yet"
+                        : $"{dayLabel}: {day.ActivityScore}% activity · {day.AttendanceMarkedCount} attendance marked · {day.SessionsCount} session(s) · {day.ContentItemsCount} course(s)";
+                    <li class="weekly-bar-item" data-teacher-chart-item data-day-detail="@summary" tabindex="0" aria-label="@summary">
+                        <div class="dashboard-week-bar-track" aria-hidden="true"><span class="@tierClass" style="height: @(barHeight)%;"></span></div>
+                        <span class="dashboard-week-day" aria-hidden="true">@day.DateLocal.ToString("ddd")</span>
+                        <strong aria-hidden="true">@day.ActivityScore <small>%</small></strong>
+                    </li>
+                }
+            </ul>
+            <p class="dashboard-muted dashboard-chart-empty" id="teacher-chart-detail" aria-live="polite">
+                @(hasTeacherActivity
+                    ? "Based on your recorded attendance, live sessions, and published courses. Click any day bar for details."
+                    : "Mark attendance, publish a course, or schedule a class session to see your teaching activity chart grow.")
+            </p>
+        </section>
+
+        <section id="students" class="dashboard-section" aria-labelledby="teacher-courses-heading">
+            <div class="dashboard-section-heading">
+                <div><span class="dashboard-eyebrow">COURSE DELIVERY</span><h2 id="teacher-courses-heading">Courses by class</h2></div>
+                <button type="button" class="dashboard-secondary-button" data-teacher-jump="curriculum">+ New Course / Lesson</button>
+            </div>
+            <div class="teacher-course-grid">
+                @foreach (var course in Model.Courses)
+                {
+                    <article class="dashboard-card teacher-course-card">
+                        <div class="teacher-course-top">
+                            <span class="profile-role-badge">@course.Subject</span>
+                            <span class="profile-role-badge">@course.TargetClass</span>
+                            <span class="profile-status">@(course.IsPublished ? "Published" : "Draft")</span>
+                        </div>
+                        <h3>@course.Title</h3>
+                        <p class="dashboard-muted">@course.Description</p>
+                        <div class="teacher-course-stats">
+                            <span><strong>@course.LessonCount</strong> lessons</span>
+                            <span><strong>@course.QuizCount</strong> quizzes</span>
+                            <span><strong>@course.AssignmentCount</strong> tasks</span>
+                            <span><strong>@course.EnrolledCount</strong> enrolled</span>
+                        </div>
+                        <div class="dashboard-progress" role="progressbar" aria-label="@course.Title average completion" aria-valuemin="0" aria-valuemax="100" aria-valuenow="@course.AverageCompletionPercent">
+                            <span style="width: @course.AverageCompletionPercent%"></span>
+                        </div>
+                        <small class="dashboard-muted">Cohort average completion: @course.AverageCompletionPercent%</small>
+                    </article>
+                }
+            </div>
+        </section>
+
+        <div id="progress" class="dashboard-two-column">
+            <section id="activities" class="dashboard-card dashboard-section" aria-labelledby="teacher-activities-heading">
+                <div class="dashboard-section-heading"><div><span class="dashboard-eyebrow">UPCOMING SCHEDULE</span><h2 id="teacher-activities-heading">Live &amp; accommodated sessions</h2></div></div>
+                @if (Model.UpcomingActivities.Count == 0)
+                {
+                    <p class="dashboard-muted">No upcoming sessions scheduled yet.</p>
+                }
+                else
+                {
+                    <ul class="dashboard-activity-list">
+                        @foreach (var activity in Model.UpcomingActivities)
+                        {
+                            <li><span class="dashboard-activity-dot" aria-hidden="true"></span><div><strong>@activity.Title</strong><small>@activity.Type@(string.IsNullOrWhiteSpace(activity.StudentName) ? "" : $" · {activity.StudentName}")@(string.IsNullOrWhiteSpace(activity.AccessNotes) ? "" : $" · {activity.AccessNotes}")</small></div><time datetime="@activity.StartsAtUtc.ToString("O")">@activity.StartsAtUtc.ToLocalTime().ToString("g")</time></li>
+                        }
+                    </ul>
+                }
+            </section>
+
+            <section class="dashboard-card dashboard-section" aria-labelledby="teacher-assigned-cards-heading">
+                <div class="dashboard-section-heading">
+                    <div><span class="dashboard-eyebrow">COHORT PROGRESS</span><h2 id="teacher-assigned-cards-heading">Assigned student progress</h2></div>
+                    <button type="button" class="dashboard-text-link" data-teacher-jump="roster">Edit Categories →</button>
+                </div>
+                @if (Model.Students.Count == 0)
+                {
+                    <p class="dashboard-muted">No students are assigned to your cohort yet. Use Student Roster to assign learners.</p>
+                }
+                else
+                {
+                    @foreach (var student in Model.Students.Take(4))
+                    {
+                        <div class="teacher-cohort-mini">
+                            <strong>@student.FullName</strong>
+                            @foreach (var course in student.Courses.Take(2))
+                            {
+                                <div class="dashboard-child-course">
+                                    <div><span>@course.Title</span><span>@course.CompletedLessons / @course.LessonCount lessons</span></div>
+                                    <div class="dashboard-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="@course.ProgressPercent"><span style="width: @course.ProgressPercent%"></span></div>
+                                </div>
+                            }
+                        </div>
+                    }
+                }
+            </section>
+        </div>
+    </div>
+
+    <div data-teacher-panel="attendance" id="attendance" hidden>
+        <section class="dashboard-card dashboard-section att-lms-shell" aria-labelledby="take-attendance-heading">
+            <form asp-action="MarkClassAttendance" method="post" id="att-lms-form">
+                <div class="att-lms-header">
+                    <div>
+                        <span class="dashboard-eyebrow">DAILY CLASS ATTENDANCE</span>
+                        <h2 id="take-attendance-heading">Attendance</h2>
+                    </div>
+                    <div class="att-date-nav">
+                        <button type="button" class="att-date-arrow" id="att-prev-day" aria-label="Previous day">‹</button>
+                        <label class="att-date-pill" for="att-date">
+                            <span aria-hidden="true">📅</span>
+                            <span id="att-date-display">Today, @DateTime.Now.ToString("dd MMM yyyy")</span>
+                            <input id="att-date" name="attendanceDate" type="date" value="@DateTime.Now.ToString("yyyy-MM-dd")" required />
+                        </label>
+                        <button type="button" class="att-date-arrow" id="att-next-day" aria-label="Next day">›</button>
+                    </div>
+                </div>
+
+                <div class="att-lms-toolbar">
+                    <div class="att-lms-filters">
+                        <select id="attendance-class-filter" name="classLevel" aria-label="Select Class">
+                            <option value="All Classes">Select Class (All)</option>
+                            @foreach (var cls in Model.AvailableClasses.Where(c => c != "All Classes"))
+                            {
+                                <option value="@cls">@cls</option>
+                            }
+                        </select>
+                        <select id="att-course" name="courseId" aria-label="Select Subject or Course">
+                            <option value="">Select Subject / Course</option>
+                            @foreach (var c in Model.Courses)
+                            {
+                                <option value="@c.Id">@c.Title (@c.TargetClass)</option>
+                            }
+                        </select>
+                        <select id="att-section-filter" aria-label="Select Category Section">
+                            <option value="">Select Category (All)</option>
+                            <option value="A">Category A</option>
+                            <option value="B">Category B</option>
+                            <option value="C">Category C</option>
+                        </select>
+                    </div>
+
+                    <div class="att-lms-actions">
+                        <button type="submit" class="att-take-btn">Save Attendance</button>
+                        <button type="button" class="dashboard-secondary-button" id="teacher-mark-all-present">Mark all P</button>
+                        <div class="att-view-switch" role="group" aria-label="Switch attendance layout">
+                            <button type="button" class="att-view-btn" data-att-view="list" aria-pressed="false" title="List view">☰</button>
+                            <button type="button" class="att-view-btn is-active" data-att-view="grid" aria-pressed="true" title="Grid view">▦</button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="att-live-summary">
+                    <span class="att-sum-chip is-present">Present: <strong id="att-count-present">0</strong></span>
+                    <span class="att-sum-chip is-absent">Absent: <strong id="att-count-absent">0</strong></span>
+                    <span class="att-sum-chip is-late">Late: <strong id="att-count-late">0</strong></span>
+                    <span class="dashboard-muted" id="att-live-toast" role="status" aria-live="polite">Click P, A, or L on any student card to mark immediately, or click Take Attendance to save all.</span>
+                </div>
+
+                @{
+                    var orderedStudents = Model.StudentRoster
+                        .OrderBy(s => s.FullName, StringComparer.OrdinalIgnoreCase)
+                        .ToList();
+                    var prevLetter = string.Empty;
+                }
+
+                <div id="att-card-directory" class="att-directory">
+                    <div class="att-lms-grid" data-att-grid>
+                        @foreach (var learner in orderedStudents)
+                        {
+                            var curStatus = learner.TodayStatus ?? "Present";
+                            var initials = string.Join("", learner.FullName.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(2).Select(p => p[..1].ToUpperInvariant()));
+                            var firstLetter = string.IsNullOrWhiteSpace(learner.FullName) ? "#" : learner.FullName.Trim()[..1].ToUpperInvariant();
+                            var showAlphaBadge = !string.Equals(firstLetter, prevLetter, StringComparison.Ordinal);
+                            prevLetter = firstLetter;
+                            var classDisplay = string.IsNullOrWhiteSpace(learner.ClassLevel) ? "Class 10" : learner.ClassLevel;
+                            <article class="att-lms-card"
+                                     data-attendance-row
+                                     data-student-id="@learner.StudentId"
+                                     data-class-level="@classDisplay"
+                                     data-category="@learner.StudentCategory">
+                                @if (showAlphaBadge)
+                                {
+                                    <span class="att-alpha-tag" title="Students starting with @firstLetter">@firstLetter</span>
+                                }
+                                <input type="hidden" name="statuses[@learner.StudentId]" value="@curStatus" data-att-hidden-status />
+                                <div class="att-card-avatar">
+                                    @if (!string.IsNullOrWhiteSpace(learner.ProfilePhotoUrl))
+                                    {
+                                        <img src="@learner.ProfilePhotoUrl" alt="@learner.FullName" />
+                                    }
+                                    else
+                                    {
+                                        <span>@initials</span>
+                                    }
+                                </div>
+                                <div class="att-card-meta">
+                                    <strong title="@learner.FullName">@learner.FullName</strong>
+                                    <small>@classDisplay · Cat @learner.StudentCategory · @learner.AttendanceRatePercent%</small>
+                                </div>
+                                <div class="att-circle-group" role="group" aria-label="Attendance status for @learner.FullName">
+                                    <button type="button" class="att-circle-btn is-p @(curStatus == "Present" ? "is-selected" : "")" data-att-circle="Present" title="Present" aria-pressed="@(curStatus == "Present" ? "true" : "false")">P</button>
+                                    <button type="button" class="att-circle-btn is-a @(curStatus == "Absent" ? "is-selected" : "")" data-att-circle="Absent" title="Absent" aria-pressed="@(curStatus == "Absent" ? "true" : "false")">A</button>
+                                    <button type="button" class="att-circle-btn is-l @(curStatus == "Late" ? "is-selected" : "")" data-att-circle="Late" title="Late" aria-pressed="@(curStatus == "Late" ? "true" : "false")">L</button>
+                                </div>
+                            </article>
+                        }
+                    </div>
+                </div>
+
+                <div class="att-save-bar">
+                    <span class="dashboard-muted">Marked attendance for all visible learners? Save your register to update logs and student reports.</span>
+                    <div class="att-save-bar-actions">
+                        <button type="button" class="dashboard-secondary-button" onclick="document.getElementById('teacher-mark-all-present')?.click()">Reset All to P</button>
+                        <button type="submit" class="att-take-btn att-save-primary-btn">✓ Save Attendance</button>
+                    </div>
+                </div>
+            </form>
+        </section>
+
+        <section class="dashboard-card dashboard-section" aria-labelledby="recent-attendance-heading">
+            <div class="dashboard-section-heading">
+                <div>
+                    <span class="dashboard-eyebrow">ATTENDANCE LOG</span>
+                    <h2 id="recent-attendance-heading">Recent attendance records</h2>
+                </div>
+            </div>
+            @if (Model.RecentAttendance.Count == 0)
+            {
+                <p class="dashboard-muted">No attendance records saved yet. Use the attendance cards above to mark students.</p>
+            }
+            else
+            {
+                <div class="teacher-roster-table-wrap">
+                    <table class="teacher-roster-table">
+                        <thead>
+                            <tr>
+                                <th>Date</th>
+                                <th>Student</th>
+                                <th>Class</th>
+                                <th>Course</th>
+                                <th>Status</th>
+                                <th>Remarks</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var rec in Model.RecentAttendance)
+                            {
+                                <tr>
+                                    <td>@rec.AttendanceDate.ToString("MMM d, yyyy")</td>
+                                    <td><strong>@rec.StudentName</strong></td>
+                                    <td>@rec.ClassLevel</td>
+                                    <td>@(rec.CourseTitle ?? "General")</td>
+                                    <td><span class="profile-status">@rec.Status</span></td>
+                                    <td>@(string.IsNullOrWhiteSpace(rec.Remarks) ? "—" : rec.Remarks)</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </section>
+    </div>
+
+    <div data-teacher-panel="roster" id="roster" hidden>
+        <section class="dashboard-card dashboard-section" aria-labelledby="teacher-roster-heading">
+            <div class="dashboard-section-heading">
+                <div>
+                    <span class="dashboard-eyebrow">LEARNER DIRECTORY &amp; GOVERNANCE</span>
+                    <h2 id="teacher-roster-heading">Students, Class Assignment &amp; Category (A / B / C)</h2>
+                </div>
+                <div class="teacher-roster-filters">
+                    <input type="search" id="teacher-roster-search" class="teacher-search-input" placeholder="Search name, email, or ID..." aria-label="Search students" />
+                    <select id="teacher-roster-cat-filter" aria-label="Filter by category">
+                        <option value="">All categories</option>
+                        <option value="A">Category A</option>
+                        <option value="B">Category B</option>
+                        <option value="C">Category C</option>
+                    </select>
+                </div>
+            </div>
+            <p class="dashboard-muted">Teachers and Administrators manage each learner’s Class, Category (A / B / C), and quick attendance marking.</p>
+
+            <div class="teacher-roster-table-wrap">
+                <table class="teacher-roster-table">
+                    <thead>
+                        <tr>
+                            <th>Learner</th>
+                            <th>Class</th>
+                            <th>Progress &amp; Attendance</th>
+                            <th>Category (A/B/C)</th>
+                            <th>Quick Mark Attendance</th>
+                            <th>Cohort</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var learner in Model.StudentRoster)
+                        {
+                            <tr data-roster-row data-search="@($"{learner.FullName} {learner.Email} {learner.StudentCode} {learner.ClassLevel} {learner.Disability}".ToLowerInvariant())" data-category="@learner.StudentCategory">
+                                <td>
+                                    <strong>@learner.FullName</strong>
+                                    <small class="dashboard-muted" style="display:block">@learner.StudentCode · @learner.Email</small>
+                                    <span class="profile-role-badge">@learner.Disability</span>
+                                </td>
+                                <td>
+                                    <form asp-action="UpdateStudentClass" method="post" class="teacher-inline-form">
+                                        <input type="hidden" name="studentId" value="@learner.StudentId" />
+                                        <select name="classLevel" aria-label="Class for @learner.FullName">
+                                            @foreach (var cls in Model.AvailableClasses.Where(c => c != "All Classes"))
+                                            {
+                                                <option value="@cls" selected="@(learner.ClassLevel == cls)">@cls</option>
+                                            }
+                                        </select>
+                                        <button type="submit" class="dashboard-small-button">Save</button>
+                                    </form>
+                                </td>
+                                <td>
+                                    <strong>@learner.AverageProgressPercent% progress · @learner.AttendanceRatePercent% att.</strong>
+                                    <small class="dashboard-muted" style="display:block">@learner.EnrolledCoursesCount courses · @learner.WeeklyStudyMinutes min/wk @(learner.LatestQuizScore.HasValue ? $"· Quiz {learner.LatestQuizScore}%" : "")</small>
+                                </td>
+                                <td>
+                                    <form asp-action="UpdateStudentCategory" method="post" class="teacher-inline-form">
+                                        <input type="hidden" name="studentId" value="@learner.StudentId" />
+                                        <input type="hidden" name="returnTab" value="roster" />
+                                        <select name="studentCategory" aria-label="Category for @learner.FullName">
+                                            <option value="A" selected="@(learner.StudentCategory == "A")">Category A</option>
+                                            <option value="B" selected="@(learner.StudentCategory == "B")">Category B</option>
+                                            <option value="C" selected="@(learner.StudentCategory == "C")">Category C</option>
+                                        </select>
+                                        <button type="submit" class="dashboard-small-button">Assign</button>
+                                    </form>
+                                </td>
+                                <td>
+                                    <div class="teacher-inline-form">
+                                        <form asp-action="MarkSingleAttendance" method="post">
+                                            <input type="hidden" name="studentId" value="@learner.StudentId" />
+                                            <input type="hidden" name="status" value="Present" />
+                                            <input type="hidden" name="returnTab" value="roster" />
+                                            <button type="submit" class="att-btn att-btn-present @(learner.TodayStatus == "Present" ? "is-selected" : "")">@(learner.TodayStatus == "Present" ? "✓ Present" : "Present")</button>
+                                        </form>
+                                        <form asp-action="MarkSingleAttendance" method="post">
+                                            <input type="hidden" name="studentId" value="@learner.StudentId" />
+                                            <input type="hidden" name="status" value="Absent" />
+                                            <input type="hidden" name="returnTab" value="roster" />
+                                            <button type="submit" class="att-btn att-btn-absent @(learner.TodayStatus == "Absent" ? "is-selected" : "")">@(learner.TodayStatus == "Absent" ? "✕ Absent" : "Absent")</button>
+                                        </form>
+                                    </div>
+                                </td>
+                                <td>
+                                    <form asp-action="ToggleStudentAssignment" method="post">
+                                        <input type="hidden" name="studentId" value="@learner.StudentId" />
+                                        <button type="submit" class="@(learner.IsAssignedToMe ? "dashboard-secondary-button" : "dashboard-small-button")">
+                                            @(learner.IsAssignedToMe ? "✓ Assigned" : "+ Assign")
+                                        </button>
+                                    </form>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    </div>
+
+    <div data-teacher-panel="curriculum" id="curriculum" hidden>
+        <div class="dashboard-two-column">
+            <section class="dashboard-card dashboard-section" aria-labelledby="create-course-heading">
+                <div class="dashboard-section-heading"><div><span class="dashboard-eyebrow">STEP 1 · COURSE</span><h2 id="create-course-heading">Create &amp; publish a course</h2></div></div>
+                <form asp-action="TeacherCreateCourse" method="post" class="profile-form">
+                    <label for="tc-title">Course title</label>
+                    <input id="tc-title" name="title" required maxlength="160" placeholder="e.g., Inclusive Python Programming" />
+                    <div class="profile-preference-grid">
+                        <div>
+                            <label for="tc-subject">Subject</label>
+                            <input id="tc-subject" name="subject" required maxlength="100" placeholder="e.g., Computer Science" />
+                        </div>
+                        <div>
+                            <label for="tc-class">Target class (For which students?)</label>
+                            <select id="tc-class" name="targetClass">
+                                @foreach (var cls in Model.AvailableClasses)
+                                {
+                                    <option value="@cls">@cls</option>
+                                }
+                            </select>
+                        </div>
+                    </div>
+                    <label for="tc-desc">Description</label>
+                    <textarea id="tc-desc" name="description" rows="3" maxlength="2000" placeholder="Accessible overview and outcomes..."></textarea>
+                    <button type="submit" class="dashboard-primary-button">Publish Course</button>
+                </form>
+            </section>
+
+            <section class="dashboard-card dashboard-section" aria-labelledby="add-lesson-heading">
+                <div class="dashboard-section-heading"><div><span class="dashboard-eyebrow">STEP 2 · LESSON &amp; YOUTUBE</span><h2 id="add-lesson-heading">Add lesson with video</h2></div></div>
+                <form asp-action="TeacherAddLesson" method="post" class="profile-form">
+                    <label for="tl-course">Course</label>
+                    <select id="tl-course" name="courseId" required>
+                        @foreach (var c in Model.Courses) { <option value="@c.Id">@c.Title (@c.Subject)</option> }
+                    </select>
+                    <div class="profile-preference-grid">
+                        <div><label for="tl-title">Lesson title</label><input id="tl-title" name="title" required maxlength="160" placeholder="Lesson title" /></div>
+                        <div><label for="tl-duration">Duration (min)</label><input id="tl-duration" name="durationMinutes" type="number" min="1" max="300" value="15" /></div>
+                    </div>
+                    <div class="profile-preference-grid">
+                        <div><label for="tl-order">Sequence #</label><input id="tl-order" name="order" type="number" min="1" value="1" /></div>
+                        <div><label for="tl-video">YouTube / Video URL</label><input id="tl-video" name="videoUrl" type="url" placeholder="https://www.youtube.com/watch?v=..." /></div>
+                    </div>
+                    <label for="tl-content">Lesson content / summary</label>
+                    <textarea id="tl-content" name="content" rows="2" placeholder="Plain-language notes for learners and screen readers..."></textarea>
+                    <label for="tl-obj">Learning objectives (one per line)</label>
+                    <textarea id="tl-obj" name="learningObjectives" rows="2" placeholder="Understand core concepts&#10;Complete practice exercise"></textarea>
+                    <button type="submit" class="dashboard-primary-button">Add Lesson</button>
+                </form>
+            </section>
+
+            <section class="dashboard-card dashboard-section" aria-labelledby="create-quiz-heading">
+                <div class="dashboard-section-heading"><div><span class="dashboard-eyebrow">STEP 3 · ASSESSMENT</span><h2 id="create-quiz-heading">Publish a quick mastery quiz</h2></div></div>
+                <form asp-action="TeacherCreateQuiz" method="post" class="profile-form">
+                    <label for="tq-course">Course</label>
+                    <select id="tq-course" name="courseId" required>
+                        @foreach (var c in Model.Courses) { <option value="@c.Id">@c.Title</option> }
+                    </select>
+                    <div class="profile-preference-grid">
+                        <div><label for="tq-title">Quiz title</label><input id="tq-title" name="title" required maxlength="180" placeholder="Module Checkpoint" /></div>
+                        <div><label for="tq-topic">Topic</label><input id="tq-topic" name="topic" required maxlength="100" placeholder="Core Concepts" /></div>
+                    </div>
+                    <label for="tq-question">Question</label>
+                    <input id="tq-question" name="question" required placeholder="Ask a clear concept question..." />
+                    <div class="profile-preference-grid">
+                        <div><label for="tq-opt0">Option A</label><input id="tq-opt0" name="option0" required placeholder="Option 1" /></div>
+                        <div><label for="tq-opt1">Option B</label><input id="tq-opt1" name="option1" required placeholder="Option 2" /></div>
+                        <div><label for="tq-opt2">Option C</label><input id="tq-opt2" name="option2" placeholder="Option 3 (optional)" /></div>
+                        <div><label for="tq-opt3">Option D</label><input id="tq-opt3" name="option3" placeholder="Option 4 (optional)" /></div>
+                    </div>
+                    <label for="tq-correct">Correct option</label>
+                    <select id="tq-correct" name="correctOption">
+                        <option value="0">Option A</option>
+                        <option value="1">Option B</option>
+                        <option value="2">Option C</option>
+                        <option value="3">Option D</option>
+                    </select>
+                    <button type="submit" class="dashboard-primary-button">Publish Quiz</button>
+                </form>
+            </section>
+
+            <section class="dashboard-card dashboard-section" aria-labelledby="assign-schedule-heading">
+                <div class="dashboard-section-heading"><div><span class="dashboard-eyebrow">STEP 4 · ASSIGNMENTS &amp; LIVE SESSIONS</span><h2 id="assign-schedule-heading">Post assignment or class</h2></div></div>
+                <form asp-action="TeacherCreateAssignment" method="post" class="profile-form">
+                    <label for="ta-course">Course</label>
+                    <select id="ta-course" name="courseId" required>
+                        @foreach (var c in Model.Courses) { <option value="@c.Id">@c.Title</option> }
+                    </select>
+                    <label for="ta-title">Assignment title</label>
+                    <input id="ta-title" name="title" required placeholder="Accessible Design Reflection" />
+                    <label for="ta-due">Due date &amp; time</label>
+                    <input id="ta-due" name="dueAtLocal" type="datetime-local" required value="@DateTime.Now.AddDays(5).ToString("yyyy-MM-ddTHH:mm")" />
+                    <label for="ta-desc">Instructions</label>
+                    <textarea id="ta-desc" name="description" rows="2" placeholder="Submission details..."></textarea>
+                    <button type="submit" class="dashboard-primary-button">Post Assignment</button>
+                </form>
+
+                <form asp-action="TeacherScheduleSession" method="post" class="profile-form profile-password-form">
+                    <label for="ts-title">Schedule live session title</label>
+                    <input id="ts-title" name="title" required placeholder="Live Doubt Clearing & Captioned Lab" />
+                    <div class="profile-preference-grid">
+                        <div>
+                            <label for="ts-type">Session type</label>
+                            <select id="ts-type" name="type">
+                                <option value="Accessibility session">Accessibility session</option>
+                                <option value="Live lecture">Live lecture</option>
+                                <option value="Office hours">Office hours</option>
+                            </select>
+                        </div>
+                        <div><label for="ts-start">Start date &amp; time</label><input id="ts-start" name="startsAtLocal" type="datetime-local" required value="@DateTime.Now.AddDays(2).ToString("yyyy-MM-ddTHH:mm")" /></div>
+                    </div>
+                    <label for="ts-notes">Accessibility notes</label>
+                    <input id="ts-notes" name="accessNotes" placeholder="Live captions + screen-reader slides included" />
+                    <button type="submit" class="dashboard-secondary-button">Schedule Session</button>
+                </form>
+            </section>
+        </div>
+    </div>
+
+    <div data-teacher-panel="assessments" id="reports" hidden>
+        <div class="dashboard-two-column">
+            <section class="dashboard-card dashboard-section" aria-labelledby="teacher-reports-heading">
+                <div class="dashboard-section-heading"><div><span class="dashboard-eyebrow">RECENT ASSESSMENTS</span><h2 id="teacher-reports-heading">Student quiz scores</h2></div></div>
+                @if (Model.Reports.Count == 0)
+                {
+                    <p class="dashboard-muted">No assessment reports are available for your assigned students yet.</p>
+                }
+                else
+                {
+                    <ul class="dashboard-report-list">
+                        @foreach (var report in Model.Reports)
+                        {
+                            <li><div><strong>@report.StudentName · @report.Title</strong><small>@report.Topic · @report.AttemptedAtUtc.ToLocalTime().ToString("d")</small></div><span class="dashboard-score">@report.Score%</span></li>
+                        }
+                    </ul>
+                }
+            </section>
+
+            <section class="dashboard-card dashboard-section" aria-labelledby="teacher-tasks-heading">
+                <div class="dashboard-section-heading"><div><span class="dashboard-eyebrow">72-HOUR SLA GOVERNANCE</span><h2 id="teacher-tasks-heading">Open student support tasks</h2></div></div>
+                @if (Model.PendingSupportTasks.Count == 0)
+                {
+                    <p class="dashboard-muted">There are no open support requests for your assigned students.</p>
+                }
+                else
+                {
+                    <ul class="dashboard-report-list">
+                        @foreach (var task in Model.PendingSupportTasks)
+                        {
+                            <li><div><strong>@task.StudentName</strong><small>Opened @task.CreatedAt.ToLocalTime().ToString("d") · SLA deadline @task.SLAExpiryDateTime.ToLocalTime().ToString("g")</small></div><span class="dashboard-status-pill">@task.Status</span></li>
+                        }
+                    </ul>
+                }
+                <a class="dashboard-text-link" href="/#screen-support">Open Support Portal →</a>
+            </section>
+        </div>
+
+        <section id="course-engagement" class="dashboard-card dashboard-section" aria-labelledby="teacher-engagement-heading">
+            <div class="dashboard-section-heading"><div><span class="dashboard-eyebrow">LEARNER ENGAGEMENT</span><h2 id="teacher-engagement-heading">Course views &amp; activity</h2></div></div>
+            @if (Model.CourseEngagement.Count == 0) { <p class="dashboard-muted">No course activity is available for assigned students yet.</p> }
+            else { <ul class="dashboard-report-list">@foreach (var item in Model.CourseEngagement) { <li><div><strong>@item.StudentName · @item.CourseTitle</strong><small>@item.ActivityCount activity record(s) · @(item.LastViewedAtUtc?.ToLocalTime().ToString("g") ?? "Not viewed yet")</small></div><span class="dashboard-score">@item.ProgressPercent%</span></li> }</ul> }
+        </section>
+
+        <section id="notifications" class="dashboard-card dashboard-section" aria-labelledby="teacher-notifications-heading">
+            <div class="dashboard-section-heading"><div><span class="dashboard-eyebrow">PLATFORM UPDATES</span><h2 id="teacher-notifications-heading">Announcements</h2></div></div>
+            @if (Model.Notifications.Count == 0)
+            {
+                <p class="dashboard-muted">No announcements yet.</p>
+            }
+            else
+            {
+                <ul class="dashboard-notification-list">
+                    @foreach (var notification in Model.Notifications)
+                    {
+                        <li>
+                            <div><strong>@notification.Title</strong><p>@notification.Body</p><time datetime="@notification.PublishedAtUtc.ToString("O")">@notification.PublishedAtUtc.ToLocalTime().ToString("g")</time></div>
+                            @if (!notification.IsRead)
+                            {
+                                <form asp-action="MarkAnnouncementRead" asp-route-announcementId="@notification.Id" method="post"><button class="dashboard-small-button" type="submit">Mark read</button></form>
+                            }
+                            else
+                            {
+                                <span class="dashboard-read-label">Read</span>
+                            }
+                        </li>
+                    }
+                </ul>
+            }
+        </section>
+    </div>
+</div>

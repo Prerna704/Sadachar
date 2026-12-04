@@ -161,6 +161,11 @@ namespace Sadachar.Infrastructure.Data.Migrations
                         .HasMaxLength(450)
                         .HasColumnType("nvarchar(450)");
 
+                    b.Property<bool>("EmailNotifications")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
+
                     b.Property<string>("FontFamily")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -168,6 +173,19 @@ namespace Sadachar.Infrastructure.Data.Migrations
 
                     b.Property<int>("FontSize")
                         .HasColumnType("int");
+
+                    b.Property<bool>("GrievanceUpdates")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
+
+                    b.Property<bool>("LargeTargets")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("LearningReminders")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
 
                     b.Property<decimal>("LineSpacing")
                         .HasPrecision(3, 2)
@@ -179,12 +197,21 @@ namespace Sadachar.Infrastructure.Data.Migrations
                     b.Property<bool>("ReduceMotion")
                         .HasColumnType("bit");
 
+                    b.Property<bool>("SimpleLanguage")
+                        .HasColumnType("bit");
+
                     b.Property<string>("Theme")
                         .IsRequired()
                         .HasMaxLength(20)
                         .HasColumnType("nvarchar(20)");
 
                     b.Property<bool>("UnderlineLinks")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("VisualAlerts")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("VoiceControl")
                         .HasColumnType("bit");
 
                     b.HasKey("UserId");
@@ -246,6 +273,11 @@ namespace Sadachar.Infrastructure.Data.Migrations
                     b.Property<int>("AccessFailedCount")
                         .HasColumnType("int");
 
+                    b.Property<string>("ClassLevel")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("nvarchar(60)");
+
                     b.Property<string>("ConcurrencyStamp")
                         .IsConcurrencyToken()
                         .HasColumnType("nvarchar(max)");
@@ -294,11 +326,20 @@ namespace Sadachar.Infrastructure.Data.Migrations
                     b.Property<bool>("PhoneNumberConfirmed")
                         .HasColumnType("bit");
 
+                    b.Property<string>("ProfilePhotoUrl")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
                     b.Property<int>("Role")
                         .HasColumnType("int");
 
                     b.Property<string>("SecurityStamp")
                         .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("StudentCategory")
+                        .IsRequired()
+                        .HasMaxLength(1)
+                        .HasColumnType("nvarchar(1)");
 
                     b.Property<bool>("TwoFactorEnabled")
                         .HasColumnType("bit");
@@ -385,6 +426,58 @@ namespace Sadachar.Infrastructure.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("AssignmentSubmissions");
+                });
+
+            modelBuilder.Entity("Sadachar.Core.Entities.AttendanceRecord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("AttendanceDate")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("ClassLevel")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("nvarchar(60)");
+
+                    b.Property<Guid?>("CourseId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("RecordedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Remarks")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("StudentUserId")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<string>("TeacherUserId")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CourseId");
+
+                    b.HasIndex("TeacherUserId");
+
+                    b.HasIndex("AttendanceDate", "ClassLevel");
+
+                    b.HasIndex("StudentUserId", "AttendanceDate", "CourseId");
+
+                    b.ToTable("AttendanceRecords");
                 });
 
             modelBuilder.Entity("Sadachar.Core.Entities.ComplianceLog", b =>
@@ -495,6 +588,11 @@ namespace Sadachar.Infrastructure.Data.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
 
+                    b.Property<string>("TargetClass")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("nvarchar(60)");
+
                     b.Property<string>("Title")
                         .IsRequired()
                         .HasMaxLength(160)
@@ -505,6 +603,52 @@ namespace Sadachar.Infrastructure.Data.Migrations
                     b.HasIndex("IsPublished");
 
                     b.ToTable("Courses");
+                });
+
+            modelBuilder.Entity("Sadachar.Core.Entities.CourseCertificate", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CompletedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("CourseId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("CourseTitle")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("nvarchar(160)");
+
+                    b.Property<DateTime>("IssuedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("StudentName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<string>("VerificationId")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("VerificationId")
+                        .IsUnique();
+
+                    b.HasIndex("UserId", "CourseId")
+                        .IsUnique();
+
+                    b.ToTable("CourseCertificates");
                 });
 
             modelBuilder.Entity("Sadachar.Core.Entities.Enrollment", b =>
@@ -534,11 +678,57 @@ namespace Sadachar.Infrastructure.Data.Migrations
                     b.ToTable("Enrollments");
                 });
 
+            modelBuilder.Entity("Sadachar.Core.Entities.GrievanceAttachment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("OriginalFileName")
+                        .IsRequired()
+                        .HasMaxLength(260)
+                        .HasColumnType("nvarchar(260)");
+
+                    b.Property<long>("SizeBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("StorageKey")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
+                    b.Property<Guid>("TicketId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("UploadedByUserId")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TicketId");
+
+                    b.ToTable("GrievanceAttachments");
+                });
+
             modelBuilder.Entity("Sadachar.Core.Entities.GrievanceTicket", b =>
                 {
                     b.Property<Guid>("TicketId")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
@@ -548,12 +738,12 @@ namespace Sadachar.Infrastructure.Data.Migrations
 
                     b.Property<string>("IssueDescription")
                         .IsRequired()
-                        .HasMaxLength(2000)
-                        .HasColumnType("nvarchar(2000)");
+                        .HasMaxLength(4000)
+                        .HasColumnType("nvarchar(4000)");
 
                     b.Property<string>("ResolutionNotes")
-                        .HasMaxLength(1000)
-                        .HasColumnType("nvarchar(1000)");
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
 
                     b.Property<DateTime?>("ResolvedAt")
                         .HasColumnType("datetime2");
@@ -568,15 +758,55 @@ namespace Sadachar.Infrastructure.Data.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(450)");
 
+                    b.Property<string>("Subject")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
                     b.HasKey("TicketId");
 
                     b.HasIndex("SLAExpiryDateTime");
 
                     b.HasIndex("Status");
 
-                    b.HasIndex("StudentId");
+                    b.HasIndex("StudentId", "CreatedAt");
 
                     b.ToTable("GrievanceTickets");
+                });
+
+            modelBuilder.Entity("Sadachar.Core.Entities.GrievanceUpdate", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ActorUserId")
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Message")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("StudentViewedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("TicketId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ActorUserId");
+
+                    b.HasIndex("TicketId", "CreatedAtUtc");
+
+                    b.ToTable("GrievanceUpdates");
                 });
 
             modelBuilder.Entity("Sadachar.Core.Entities.LearningActivity", b =>
@@ -731,6 +961,11 @@ namespace Sadachar.Infrastructure.Data.Migrations
                     b.Property<int>("DurationMinutes")
                         .HasColumnType("int");
 
+                    b.Property<string>("LearningObjectives")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("nvarchar(4000)");
+
                     b.Property<int>("Order")
                         .HasColumnType("int");
 
@@ -779,6 +1014,62 @@ namespace Sadachar.Infrastructure.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("LessonBookmarks");
+                });
+
+            modelBuilder.Entity("Sadachar.Core.Entities.Notification", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Link")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("Message")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<DateTime?>("ReadAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("SourceId")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("SourceType")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(180)
+                        .HasColumnType("nvarchar(180)");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "CreatedAtUtc");
+
+                    b.HasIndex("UserId", "SourceType", "SourceId")
+                        .IsUnique();
+
+                    b.ToTable("Notifications");
                 });
 
             modelBuilder.Entity("Sadachar.Core.Entities.ParentStudentLink", b =>
@@ -995,7 +1286,7 @@ namespace Sadachar.Infrastructure.Data.Migrations
                     b.HasIndex("VolunteerUserId", "StudentUserId")
                         .IsUnique();
 
-                    b.ToTable("VolunteerStudentAssignments");
+                    b.ToTable("VolunteerStudentAssignments", (string)null);
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<string>", b =>
@@ -1088,6 +1379,26 @@ namespace Sadachar.Infrastructure.Data.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Sadachar.Core.Entities.AttendanceRecord", b =>
+                {
+                    b.HasOne("Sadachar.Core.Entities.Course", null)
+                        .WithMany()
+                        .HasForeignKey("CourseId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("Sadachar.Core.Entities.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("StudentUserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Sadachar.Core.Entities.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("TeacherUserId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Sadachar.Core.Entities.ComplianceLog", b =>
                 {
                     b.HasOne("Sadachar.Core.Entities.ApplicationUser", "AuditorUser")
@@ -1095,6 +1406,15 @@ namespace Sadachar.Infrastructure.Data.Migrations
                         .HasForeignKey("AuditorUserId");
 
                     b.Navigation("AuditorUser");
+                });
+
+            modelBuilder.Entity("Sadachar.Core.Entities.CourseCertificate", b =>
+                {
+                    b.HasOne("Sadachar.Core.Entities.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Sadachar.Core.Entities.Enrollment", b =>
@@ -1116,6 +1436,17 @@ namespace Sadachar.Infrastructure.Data.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("Sadachar.Core.Entities.GrievanceAttachment", b =>
+                {
+                    b.HasOne("Sadachar.Core.Entities.GrievanceTicket", "Ticket")
+                        .WithMany("Attachments")
+                        .HasForeignKey("TicketId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Ticket");
+                });
+
             modelBuilder.Entity("Sadachar.Core.Entities.GrievanceTicket", b =>
                 {
                     b.HasOne("Sadachar.Core.Entities.ApplicationUser", "Student")
@@ -1125,6 +1456,24 @@ namespace Sadachar.Infrastructure.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("Student");
+                });
+
+            modelBuilder.Entity("Sadachar.Core.Entities.GrievanceUpdate", b =>
+                {
+                    b.HasOne("Sadachar.Core.Entities.ApplicationUser", "Actor")
+                        .WithMany()
+                        .HasForeignKey("ActorUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("Sadachar.Core.Entities.GrievanceTicket", "Ticket")
+                        .WithMany("Updates")
+                        .HasForeignKey("TicketId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Actor");
+
+                    b.Navigation("Ticket");
                 });
 
             modelBuilder.Entity("Sadachar.Core.Entities.LearningActivity", b =>
@@ -1178,6 +1527,15 @@ namespace Sadachar.Infrastructure.Data.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("Sadachar.Core.Entities.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Sadachar.Core.Entities.Notification", b =>
+                {
                     b.HasOne("Sadachar.Core.Entities.ApplicationUser", null)
                         .WithMany()
                         .HasForeignKey("UserId")
@@ -1279,6 +1637,13 @@ namespace Sadachar.Infrastructure.Data.Migrations
                     b.Navigation("Enrollments");
 
                     b.Navigation("Lessons");
+                });
+
+            modelBuilder.Entity("Sadachar.Core.Entities.GrievanceTicket", b =>
+                {
+                    b.Navigation("Attachments");
+
+                    b.Navigation("Updates");
                 });
 #pragma warning restore 612, 618
         }

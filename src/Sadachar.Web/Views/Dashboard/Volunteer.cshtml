@@ -1,0 +1,165 @@
+@model Sadachar.Web.ViewModels.VolunteerDashboardViewModel
+@{
+    Layout = "/Views/Shared/_DashboardLayout.cshtml";
+    ViewData["Title"] = "Teacher dashboard";
+    ViewData["DashboardRole"] = "Teacher";
+    ViewData["DashboardName"] = Model.FullName;
+    var courseCount = Model.Students.Sum(student => student.Courses.Count);
+}
+
+<section class="dashboard-welcome" aria-labelledby="teacher-welcome-heading">
+    <div>
+        <span class="dashboard-eyebrow">YOUR TEACHING WORKSPACE</span>
+        <h2 id="teacher-welcome-heading">Welcome, @Model.FullName</h2>
+        <p>Support assigned learners, review progress, and plan their next learning activities.</p>
+        <a class="dashboard-primary-button" href="#students">View assigned students <span aria-hidden="true">→</span></a>
+    </div>
+    <div class="dashboard-welcome-art dashboard-welcome-teacher" aria-hidden="true"><span>Listen</span><span>Guide</span><span>Empower</span></div>
+</section>
+
+<section class="dashboard-metrics" aria-label="Teacher overview">
+    <article class="dashboard-metric"><span class="dashboard-metric-icon" aria-hidden="true">01</span><div><strong>@Model.Students.Count</strong><span>Assigned students</span></div></article>
+    <article class="dashboard-metric"><span class="dashboard-metric-icon" aria-hidden="true">02</span><div><strong>@Model.UpcomingActivities.Count</strong><span>Upcoming activities</span></div></article>
+    <article class="dashboard-metric"><span class="dashboard-metric-icon" aria-hidden="true">03</span><div><strong>@Model.PendingSupportTasks.Count</strong><span>Open support tasks</span></div></article>
+    <article class="dashboard-metric"><span class="dashboard-metric-icon" aria-hidden="true">04</span><div><strong>@courseCount</strong><span>Course progress records</span></div></article>
+</section>
+
+<section id="students" class="dashboard-section" aria-labelledby="teacher-students-heading">
+    <div class="dashboard-section-heading"><div><span class="dashboard-eyebrow">YOUR CURRENT ASSIGNMENTS</span><h2 id="teacher-students-heading">Assigned students</h2></div></div>
+    @if (Model.Students.Count == 0)
+    {
+        <div class="dashboard-empty-state"><h3>No student assignments yet</h3><p>Students will appear here after an administrator assigns them to your account.</p></div>
+    }
+    else
+    {
+        <div class="dashboard-student-grid">
+            @foreach (var student in Model.Students)
+            {
+                <article class="dashboard-card dashboard-student-card">
+                    <div class="dashboard-student-heading"><span class="dashboard-student-avatar" aria-hidden="true">@student.FullName.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()?.FirstOrDefault()</span><div><span class="dashboard-eyebrow">ASSIGNED LEARNER</span><h3>@student.FullName</h3></div></div>
+                    @if (student.Courses.Count == 0)
+                    {
+                        <p class="dashboard-muted">No enrolled course progress is available yet.</p>
+                    }
+                    else
+                    {
+                        @foreach (var course in student.Courses)
+                        {
+                            <div class="dashboard-child-course">
+                                <div><strong>@course.Title</strong><span>@course.CompletedLessons of @course.LessonCount lessons</span></div>
+                                <div class="dashboard-progress" role="progressbar" aria-label="@student.FullName, @course.Title progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="@course.ProgressPercent"><span style="width: @course.ProgressPercent%"></span></div>
+                                <small>@course.ProgressPercent% complete</small>
+                            </div>
+                        }
+                    }
+                </article>
+            }
+        </div>
+    }
+</section>
+
+<div id="progress" class="dashboard-two-column">
+    <section id="activities" class="dashboard-card dashboard-section" aria-labelledby="teacher-activities-heading">
+        <div class="dashboard-section-heading"><div><span class="dashboard-eyebrow">WHAT IS COMING UP</span><h2 id="teacher-activities-heading">Assigned activities</h2></div></div>
+        @if (Model.UpcomingActivities.Count == 0)
+        {
+            <p class="dashboard-muted">No activities are scheduled for you or your assigned students.</p>
+        }
+        else
+        {
+            <ul class="dashboard-activity-list">
+                @foreach (var activity in Model.UpcomingActivities)
+                {
+                    <li><span class="dashboard-activity-dot" aria-hidden="true"></span><div><strong>@activity.Title</strong><small>@activity.Type@(string.IsNullOrWhiteSpace(activity.StudentName) ? "" : $" · {activity.StudentName}")@(string.IsNullOrWhiteSpace(activity.AccessNotes) ? "" : $" · {activity.AccessNotes}")</small></div><time datetime="@activity.StartsAtUtc.ToString("O")">@activity.StartsAtUtc.ToLocalTime().ToString("g")</time></li>
+                }
+            </ul>
+        }
+        <a class="dashboard-text-link" href="/#screen-resources">Open learning resources <span aria-hidden="true">→</span></a>
+    </section>
+
+    <section class="dashboard-card dashboard-section" aria-labelledby="teacher-tasks-heading">
+        <div class="dashboard-section-heading"><div><span class="dashboard-eyebrow">STUDENT SUPPORT FOLLOW-UP</span><h2 id="teacher-tasks-heading">Open support tasks</h2></div></div>
+        @if (Model.PendingSupportTasks.Count == 0)
+        {
+            <p class="dashboard-muted">There are no open support requests for your assigned students.</p>
+        }
+        else
+        {
+            <ul class="dashboard-report-list">
+                @foreach (var task in Model.PendingSupportTasks)
+                {
+                    <li><div><strong>@task.StudentName</strong><small>Opened @task.CreatedAt.ToLocalTime().ToString("d") · SLA deadline @task.SLAExpiryDateTime.ToLocalTime().ToString("g")</small></div><span class="dashboard-status-pill">@task.Status</span></li>
+                }
+            </ul>
+        }
+        <p class="dashboard-muted dashboard-small-note">Support requests remain managed through the existing grievance process.</p>
+    </section>
+</div>
+
+<div id="reports" class="dashboard-two-column">
+    <section class="dashboard-card dashboard-section" aria-labelledby="teacher-reports-heading">
+        <div class="dashboard-section-heading"><div><span class="dashboard-eyebrow">RECENT ASSESSMENTS</span><h2 id="teacher-reports-heading">Student reports</h2></div></div>
+        @if (Model.Reports.Count == 0)
+        {
+            <p class="dashboard-muted">No assessment reports are available for your assigned students yet.</p>
+        }
+        else
+        {
+            <ul class="dashboard-report-list">
+                @foreach (var report in Model.Reports)
+                {
+                    <li><div><strong>@report.StudentName · @report.Title</strong><small>@report.Topic · @report.AttemptedAtUtc.ToLocalTime().ToString("d")</small></div><span class="dashboard-score">@report.Score%</span></li>
+                }
+            </ul>
+        }
+    </section>
+    <section class="dashboard-card dashboard-section" aria-labelledby="teacher-recent-heading">
+        <div class="dashboard-section-heading"><div><span class="dashboard-eyebrow">RECENT LEARNING STEPS</span><h2 id="teacher-recent-heading">Recent activities</h2></div></div>
+        @if (Model.RecentActivities.Count == 0)
+        {
+            <p class="dashboard-muted">Learning activity will appear here for students assigned to you.</p>
+        }
+        else
+        {
+            <ul class="dashboard-activity-list">
+                @foreach (var activity in Model.RecentActivities)
+                {
+                    <li><span class="dashboard-activity-dot" aria-hidden="true"></span><div><strong>@activity.StudentName · @activity.Action</strong><small>@activity.CourseTitle</small></div><time datetime="@activity.OccurredAtUtc.ToString("O")">@activity.OccurredAtUtc.ToLocalTime().ToString("g")</time></li>
+                }
+            </ul>
+        }
+    </section>
+</div>
+
+<section id="course-engagement" class="dashboard-card dashboard-section" aria-labelledby="teacher-engagement-heading">
+    <div class="dashboard-section-heading"><div><span class="dashboard-eyebrow">LEARNER ACTIVITY</span><h2 id="teacher-engagement-heading">Who viewed which course</h2></div></div>
+    @if (Model.CourseEngagement.Count == 0) { <p class="dashboard-muted">No course activity is available for assigned students yet.</p> }
+    else { <ul class="dashboard-report-list">@foreach (var item in Model.CourseEngagement) { <li><div><strong>@item.StudentName · @item.CourseTitle</strong><small>@item.ActivityCount activity record(s) · @(item.LastViewedAtUtc?.ToLocalTime().ToString("g") ?? "Not viewed yet")</small></div><span class="dashboard-score">@item.ProgressPercent%</span></li> }</ul> }
+</section>
+
+<section id="notifications" class="dashboard-card dashboard-section" aria-labelledby="teacher-notifications-heading">
+    <div class="dashboard-section-heading"><div><span class="dashboard-eyebrow">PLATFORM UPDATES</span><h2 id="teacher-notifications-heading">Notifications</h2></div></div>
+    @if (Model.Notifications.Count == 0)
+    {
+        <p class="dashboard-muted">No announcements yet.</p>
+    }
+    else
+    {
+        <ul class="dashboard-notification-list">
+            @foreach (var notification in Model.Notifications)
+            {
+                <li>
+                    <div><strong>@notification.Title</strong><p>@notification.Body</p><time datetime="@notification.PublishedAtUtc.ToString("O")">@notification.PublishedAtUtc.ToLocalTime().ToString("g")</time></div>
+                    @if (!notification.IsRead)
+                    {
+                        <form asp-action="MarkAnnouncementRead" asp-route-announcementId="@notification.Id" method="post"><button class="dashboard-small-button" type="submit">Mark read</button></form>
+                    }
+                    else
+                    {
+                        <span class="dashboard-read-label">Read</span>
+                    }
+                </li>
+            }
+        </ul>
+    }
+</section>

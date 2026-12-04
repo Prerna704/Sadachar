@@ -13,14 +13,9 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
 
     public DbSet<ComplianceLog> ComplianceLogs => Set<ComplianceLog>();
     public DbSet<GrievanceTicket> GrievanceTickets => Set<GrievanceTicket>();
+    public DbSet<GrievanceAttachment> GrievanceAttachments => Set<GrievanceAttachment>();
+    public DbSet<GrievanceUpdate> GrievanceUpdates => Set<GrievanceUpdate>();
     public DbSet<ConductLog> ConductLogs => Set<ConductLog>();
-    public DbSet<AccessibilityProfile> AccessibilityProfiles => Set<AccessibilityProfile>();
-    public DbSet<Material> Materials => Set<Material>();
-    public DbSet<MaterialFormat> MaterialFormats => Set<MaterialFormat>();
-    public DbSet<ComplianceAudit> ComplianceAudits => Set<ComplianceAudit>();
-    public DbSet<Ticket> Tickets => Set<Ticket>();
-    public DbSet<TicketComment> TicketComments => Set<TicketComment>();
-    public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
     public DbSet<Course> Courses => Set<Course>();
     public DbSet<Lesson> Lessons => Set<Lesson>();
     public DbSet<LearningResource> LearningResources => Set<LearningResource>();
@@ -28,6 +23,9 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<Enrollment> Enrollments => Set<Enrollment>();
     public DbSet<ParentStudentLink> ParentStudentLinks => Set<ParentStudentLink>();
     public DbSet<VolunteerStudentAssignment> VolunteerStudentAssignments => Set<VolunteerStudentAssignment>();
+    // Compatibility-facing name for the teacher assignment workflow. The existing
+    // table is retained so existing assignment data is not recreated or lost.
+    public DbSet<VolunteerStudentAssignment> TeacherStudentAssignments => Set<VolunteerStudentAssignment>();
     public DbSet<LearningActivity> LearningActivities => Set<LearningActivity>();
     public DbSet<ResourceBookmark> ResourceBookmarks => Set<ResourceBookmark>();
     public DbSet<LessonBookmark> LessonBookmarks => Set<LessonBookmark>();
@@ -39,6 +37,9 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<AssignmentSubmission> AssignmentSubmissions => Set<AssignmentSubmission>();
     public DbSet<Quiz> Quizzes => Set<Quiz>();
     public DbSet<QuizAttempt> QuizAttempts => Set<QuizAttempt>();
+    public DbSet<CourseCertificate> CourseCertificates => Set<CourseCertificate>();
+    public DbSet<Notification> Notifications => Set<Notification>();
+    public DbSet<AttendanceRecord> AttendanceRecords => Set<AttendanceRecord>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -57,10 +58,33 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
         {
             entity.HasIndex(e => e.Status);
             entity.HasIndex(e => e.SLAExpiryDateTime);
+            entity.HasIndex(e => new { e.StudentId, e.CreatedAt });
+            entity.Property(e => e.Subject).HasMaxLength(200).IsRequired();
+            entity.Property(e => e.Category).HasMaxLength(100).IsRequired();
+            entity.Property(e => e.IssueDescription).HasMaxLength(4000).IsRequired();
+            entity.Property(e => e.ResolutionNotes).HasMaxLength(2000);
             entity.HasOne(e => e.Student)
                   .WithMany(u => u.GrievanceTickets)
                   .HasForeignKey(e => e.StudentId)
                   .OnDelete(DeleteBehavior.Restrict);
+            entity.HasMany(e => e.Attachments).WithOne(e => e.Ticket).HasForeignKey(e => e.TicketId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasMany(e => e.Updates).WithOne(e => e.Ticket).HasForeignKey(e => e.TicketId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<GrievanceAttachment>(entity =>
+        {
+            entity.HasIndex(e => e.TicketId);
+            entity.Property(e => e.OriginalFileName).HasMaxLength(260).IsRequired();
+            entity.Property(e => e.StorageKey).HasMaxLength(120).IsRequired();
+            entity.Property(e => e.ContentType).HasMaxLength(120).IsRequired();
+            entity.Property(e => e.UploadedByUserId).IsRequired();
+        });
+
+        builder.Entity<GrievanceUpdate>(entity =>
+        {
+            entity.HasIndex(e => new { e.TicketId, e.CreatedAtUtc });
+            entity.Property(e => e.Message).HasMaxLength(2000).IsRequired();
+            entity.HasOne(e => e.Actor).WithMany().HasForeignKey(e => e.ActorUserId).OnDelete(DeleteBehavior.SetNull);
         });
 
         // ConductLog Configurations
@@ -74,6 +98,9 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
         builder.Entity<Course>().HasIndex(x => x.IsPublished);
         builder.Entity<ResourceCategory>().HasIndex(x => x.Name).IsUnique();
         builder.Entity<AccessibilityPreference>().Property(x => x.LineSpacing).HasPrecision(3, 2);
+        builder.Entity<AccessibilityPreference>().Property(x => x.EmailNotifications).HasDefaultValue(true);
+        builder.Entity<AccessibilityPreference>().Property(x => x.LearningReminders).HasDefaultValue(true);
+        builder.Entity<AccessibilityPreference>().Property(x => x.GrievanceUpdates).HasDefaultValue(true);
         builder.Entity<Lesson>().HasOne(x => x.Course).WithMany(x => x.Lessons).HasForeignKey(x => x.CourseId).OnDelete(DeleteBehavior.Cascade);
         builder.Entity<LearningResource>().HasOne<Course>().WithMany().HasForeignKey(x => x.CourseId).OnDelete(DeleteBehavior.SetNull);
         builder.Entity<Enrollment>().HasIndex(x => new { x.UserId, x.CourseId }).IsUnique();
@@ -82,6 +109,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
         builder.Entity<ParentStudentLink>().HasIndex(x => new { x.ParentUserId, x.StudentUserId }).IsUnique();
         builder.Entity<ParentStudentLink>().HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.ParentUserId).OnDelete(DeleteBehavior.NoAction);
         builder.Entity<ParentStudentLink>().HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.StudentUserId).OnDelete(DeleteBehavior.NoAction);
+        builder.Entity<VolunteerStudentAssignment>().ToTable("VolunteerStudentAssignments");
         builder.Entity<VolunteerStudentAssignment>().HasIndex(x => new { x.VolunteerUserId, x.StudentUserId }).IsUnique();
         builder.Entity<VolunteerStudentAssignment>().HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.VolunteerUserId).OnDelete(DeleteBehavior.NoAction);
         builder.Entity<VolunteerStudentAssignment>().HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.StudentUserId).OnDelete(DeleteBehavior.NoAction);
@@ -110,83 +138,25 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
         builder.Entity<QuizAttempt>().HasIndex(x => new { x.UserId, x.AttemptedAtUtc });
         builder.Entity<QuizAttempt>().HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
         builder.Entity<QuizAttempt>().HasOne<Quiz>().WithMany().HasForeignKey(x => x.QuizId).OnDelete(DeleteBehavior.Cascade);
-
-        // AccessEd ER Configurations
-        builder.Entity<AccessibilityProfile>(entity =>
+        builder.Entity<CourseCertificate>(entity =>
         {
-            entity.HasKey(e => e.ProfileId);
-            entity.HasOne(e => e.User)
-                  .WithOne(u => u.AccessibilityProfile)
-                  .HasForeignKey<AccessibilityProfile>(e => e.UserId)
-                  .OnDelete(DeleteBehavior.Cascade);
+            entity.HasIndex(x => x.VerificationId).IsUnique();
+            entity.HasIndex(x => new { x.UserId, x.CourseId }).IsUnique();
+            entity.HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
         });
-
-        builder.Entity<Course>(entity =>
+        builder.Entity<Notification>(entity =>
         {
-            entity.HasOne(e => e.Teacher)
-                  .WithMany(u => u.TaughtCourses)
-                  .HasForeignKey(e => e.TeacherId)
-                  .OnDelete(DeleteBehavior.SetNull);
+            entity.HasIndex(x => new { x.UserId, x.CreatedAtUtc });
+            entity.HasIndex(x => new { x.UserId, x.SourceType, x.SourceId }).IsUnique();
+            entity.HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
         });
-
-        builder.Entity<Material>(entity =>
+        builder.Entity<AttendanceRecord>(entity =>
         {
-            entity.HasKey(e => e.MaterialId);
-            entity.HasOne(e => e.Course)
-                  .WithMany(c => c.Materials)
-                  .HasForeignKey(e => e.CourseId)
-                  .OnDelete(DeleteBehavior.Cascade);
-        });
-
-        builder.Entity<MaterialFormat>(entity =>
-        {
-            entity.HasKey(e => e.FormatId);
-            entity.HasOne(e => e.Material)
-                  .WithMany(m => m.Formats)
-                  .HasForeignKey(e => e.MaterialId)
-                  .OnDelete(DeleteBehavior.Cascade);
-        });
-
-        builder.Entity<ComplianceAudit>(entity =>
-        {
-            entity.HasKey(e => e.AuditId);
-            entity.HasIndex(e => e.Department);
-            entity.HasIndex(e => e.Standard);
-        });
-
-        builder.Entity<Ticket>(entity =>
-        {
-            entity.HasKey(e => e.TicketId);
-            entity.HasIndex(e => e.TicketNumber).IsUnique();
-            entity.HasIndex(e => e.Status);
-            entity.HasIndex(e => e.Priority);
-            entity.HasOne(e => e.User)
-                  .WithMany(u => u.Tickets)
-                  .HasForeignKey(e => e.UserId)
-                  .OnDelete(DeleteBehavior.Restrict);
-            entity.HasOne(e => e.Assignee)
-                  .WithMany()
-                  .HasForeignKey(e => e.AssigneeId)
-                  .OnDelete(DeleteBehavior.SetNull);
-        });
-
-        builder.Entity<TicketComment>(entity =>
-        {
-            entity.HasKey(e => e.CommentId);
-            entity.HasOne(e => e.Ticket)
-                  .WithMany(t => t.Comments)
-                  .HasForeignKey(e => e.TicketId)
-                  .OnDelete(DeleteBehavior.Cascade);
-            entity.HasOne(e => e.Author)
-                  .WithMany(u => u.TicketComments)
-                  .HasForeignKey(e => e.AuthorId)
-                  .OnDelete(DeleteBehavior.Restrict);
-        });
-
-        builder.Entity<AuditLog>(entity =>
-        {
-            entity.HasKey(e => e.LogId);
-            entity.HasIndex(e => e.Timestamp);
+            entity.HasIndex(x => new { x.AttendanceDate, x.ClassLevel });
+            entity.HasIndex(x => new { x.StudentUserId, x.AttendanceDate, x.CourseId });
+            entity.HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.StudentUserId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.TeacherUserId).OnDelete(DeleteBehavior.NoAction);
+            entity.HasOne<Course>().WithMany().HasForeignKey(x => x.CourseId).OnDelete(DeleteBehavior.SetNull);
         });
     }
 }

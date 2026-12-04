@@ -71,7 +71,7 @@ public class ConductController : ControllerBase
     /// <summary>
     /// Returns all flagged conduct incidents for ombudsman audit without exposing personal identifying data.
     /// </summary>
-    [Authorize(Roles = "Admin,Auditor")]
+    [Authorize(Roles = "Admin,Admin")]
     [HttpGet("incidents")]
     [ProducesResponseType(typeof(IEnumerable<ConductIncidentResponseDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetIncidents(CancellationToken cancellationToken)

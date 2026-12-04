@@ -20,7 +20,10 @@
             if (!input) return;
             input.setAttribute('aria-invalid', message ? 'true' : 'false');
             const error = fieldError(input.name);
-            if (error) error.textContent = message;
+            if (error) {
+                error.textContent = message;
+                error.setAttribute('aria-live', 'polite');
+            }
         };
 
         form.addEventListener('input', (event) => {
@@ -29,6 +32,7 @@
             if (input.type === 'radio') {
                 const error = form.querySelector('[data-valmsg-for="Role"]');
                 if (error) error.textContent = '';
+                form.querySelectorAll('[name="Role"]').forEach(option => option.removeAttribute('aria-invalid'));
                 return;
             }
             setError(input, '');
@@ -67,8 +71,22 @@
             const termsError = form.querySelector('[data-valmsg-for="AcceptTerms"]');
             if (terms && !terms.checked) {
                 if (termsError) termsError.textContent = 'Please accept the terms to create an account.';
+                terms.setAttribute('aria-invalid', 'true');
+                if (termsError?.id) terms.setAttribute('aria-describedby', termsError.id);
                 if (!firstInvalid) firstInvalid = terms;
-            } else if (termsError) termsError.textContent = '';
+            } else if (termsError) {
+                termsError.textContent = '';
+                terms?.removeAttribute('aria-invalid');
+            }
+
+            const roleGroup = form.querySelector('[name="Role"]');
+            const roleError = form.querySelector('[data-valmsg-for="Role"]');
+            if (roleGroup && !form.querySelector('[name="Role"]:checked')) {
+                if (roleError) roleError.textContent = 'Choose an account type.';
+                if (roleError) roleError.setAttribute('aria-live', 'polite');
+                form.querySelectorAll('[name="Role"]').forEach(option => option.setAttribute('aria-invalid', 'true'));
+                if (!firstInvalid) firstInvalid = roleGroup;
+            }
 
             if (firstInvalid) {
                 event.preventDefault();

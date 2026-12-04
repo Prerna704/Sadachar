@@ -1,0 +1,25 @@
+@model Sadachar.Web.ViewModels.CourseCertificateViewModel
+@{
+    Layout = "/Views/Shared/_DashboardLayout.cshtml";
+    ViewData["Title"] = "Course completion certificate";
+    ViewData["DashboardRole"] = "Student";
+    ViewData["DashboardName"] = Model.StudentName;
+}
+
+<section class="dashboard-certificate" aria-labelledby="certificate-title">
+    <span class="dashboard-certificate-mark" aria-hidden="true">S</span>
+    <p class="dashboard-eyebrow">SADAACHAR · EDUCATION WITHOUT BARRIERS</p>
+    <h2 id="certificate-title">Certificate of Course Completion</h2>
+    <p>This certificate recognizes that</p>
+    <p class="dashboard-certificate-name">@Model.StudentName</p>
+    <p>has completed all recorded lessons in</p>
+    <p class="dashboard-certificate-course">@Model.CourseTitle</p>
+    <p class="dashboard-muted">Completion recorded on @Model.CompletedAtUtc.ToLocalTime().ToString("D")</p>
+    <p class="dashboard-certificate-id">Certificate ID: <strong>@Model.VerificationId</strong></p>
+    <div class="dashboard-certificate-actions">
+        <a class="dashboard-primary-button" href="/Dashboard/Certificate/@Model.VerificationId/download">Download as PDF</a>
+        <button type="button" class="dashboard-secondary-button" onclick="window.print()">Print certificate</button>
+        <a class="dashboard-secondary-button" href="/Certificates/Verify/@Model.VerificationId">Verify certificate</a>
+        <a class="dashboard-secondary-button" href="/Dashboard#certificates">Back to dashboard</a>
+    </div>
+</section>

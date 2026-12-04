@@ -1,0 +1,118 @@
+@model Sadachar.Web.ViewModels.ParentDashboardViewModel
+@{
+    Layout = "/Views/Shared/_DashboardLayout.cshtml";
+    ViewData["Title"] = "Parent dashboard";
+    ViewData["DashboardRole"] = "Parent";
+    ViewData["DashboardName"] = Model.FullName;
+    var courses = Model.Children.Sum(child => child.Courses.Count);
+    var unreadUpdates = Model.Notifications.Sum(item => item.UnreadChildren);
+}
+
+<section class="dashboard-welcome" aria-labelledby="parent-welcome-heading">
+    <div>
+        <span class="dashboard-eyebrow">FAMILY LEARNING OVERVIEW</span>
+        <h2 id="parent-welcome-heading">Welcome, @Model.FullName</h2>
+        <p>Follow learning progress and course reports for children linked to your account.</p>
+        <a class="dashboard-primary-button" href="#children">View child profiles <span aria-hidden="true">→</span></a>
+    </div>
+    <div class="dashboard-welcome-art dashboard-welcome-family" aria-hidden="true"><span>Support</span><span>Encourage</span><span>Celebrate</span></div>
+</section>
+
+<section class="dashboard-metrics" aria-label="Family learning summary">
+    <article class="dashboard-metric"><span class="dashboard-metric-icon" aria-hidden="true">01</span><div><strong>@Model.Children.Count</strong><span>Linked children</span></div></article>
+    <article class="dashboard-metric"><span class="dashboard-metric-icon" aria-hidden="true">02</span><div><strong>@courses</strong><span>Enrolled courses</span></div></article>
+    <article class="dashboard-metric"><span class="dashboard-metric-icon" aria-hidden="true">03</span><div><strong>@Model.Reports.Count</strong><span>Recent assessment reports</span></div></article>
+    <article class="dashboard-metric"><span class="dashboard-metric-icon" aria-hidden="true">04</span><div><strong>@unreadUpdates</strong><span>Unread child updates</span></div></article>
+</section>
+
+<section id="children" class="dashboard-section" aria-labelledby="children-heading">
+    <div class="dashboard-section-heading"><div><span class="dashboard-eyebrow">LINKED ACCOUNTS ONLY</span><h2 id="children-heading">Child profiles and learning progress</h2></div></div>
+    @if (Model.Children.Count == 0)
+    {
+        <div class="dashboard-empty-state"><h3>No linked child profiles yet</h3><p>When an administrator links a student account to your parent account, its learning information will appear here.</p></div>
+    }
+    else
+    {
+        <div class="dashboard-student-grid">
+            @foreach (var child in Model.Children)
+            {
+                <article class="dashboard-card dashboard-student-card">
+                    <div class="dashboard-student-heading"><span class="dashboard-student-avatar" aria-hidden="true">@child.FullName.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()?.FirstOrDefault()</span><div><span class="dashboard-eyebrow">CHILD PROFILE</span><h3>@child.FullName</h3></div></div>
+                    @if (child.Courses.Count == 0)
+                    {
+                        <p class="dashboard-muted">No enrolled course progress is available yet.</p>
+                    }
+                    else
+                    {
+                        @foreach (var course in child.Courses)
+                        {
+                            <div class="dashboard-child-course">
+                                <div><strong>@course.Title</strong><span>@course.CompletedLessons of @course.LessonCount lessons</span></div>
+                                <div class="dashboard-progress" role="progressbar" aria-label="@child.FullName, @course.Title progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="@course.ProgressPercent"><span style="width: @course.ProgressPercent%"></span></div>
+                                <small>@course.ProgressPercent% complete</small>
+                            </div>
+                        }
+                    }
+                </article>
+            }
+        </div>
+    }
+</section>
+
+<div id="progress" class="dashboard-two-column">
+    <section id="reports" class="dashboard-card dashboard-section" aria-labelledby="parent-reports-heading">
+        <div class="dashboard-section-heading"><div><span class="dashboard-eyebrow">ASSESSMENT RESULTS</span><h2 id="parent-reports-heading">Course reports</h2></div></div>
+        @if (Model.Reports.Count == 0)
+        {
+            <p class="dashboard-muted">No assessment reports have been recorded for your linked children yet.</p>
+        }
+        else
+        {
+            <ul class="dashboard-report-list">
+                @foreach (var report in Model.Reports)
+                {
+                    <li><div><strong>@report.StudentName · @report.Title</strong><small>@report.Topic · @report.AttemptedAtUtc.ToLocalTime().ToString("d")</small></div><span class="dashboard-score">@report.Score%</span></li>
+                }
+            </ul>
+        }
+    </section>
+
+    <section id="activities" class="dashboard-card dashboard-section" aria-labelledby="parent-activities-heading">
+        <div class="dashboard-section-heading"><div><span class="dashboard-eyebrow">LATEST LEARNING STEPS</span><h2 id="parent-activities-heading">Recent activities</h2></div></div>
+        @if (Model.RecentActivities.Count == 0)
+        {
+            <p class="dashboard-muted">Recent learning activities for your linked children will appear here.</p>
+        }
+        else
+        {
+            <ul class="dashboard-activity-list">
+                @foreach (var activity in Model.RecentActivities)
+                {
+                    <li><span class="dashboard-activity-dot" aria-hidden="true"></span><div><strong>@activity.StudentName · @activity.Action</strong><small>@activity.CourseTitle</small></div><time datetime="@activity.OccurredAtUtc.ToString("O")">@activity.OccurredAtUtc.ToLocalTime().ToString("g")</time></li>
+                }
+            </ul>
+        }
+    </section>
+</div>
+
+<section id="notifications" class="dashboard-card dashboard-section" aria-labelledby="parent-notifications-heading">
+    <div class="dashboard-section-heading"><div><span class="dashboard-eyebrow">UPDATES FOR LINKED CHILDREN</span><h2 id="parent-notifications-heading">Notifications</h2></div></div>
+    @if (Model.Notifications.Count == 0)
+    {
+        <p class="dashboard-muted">There are no unread announcements for your linked children.</p>
+    }
+    else
+    {
+        <ul class="dashboard-notification-list">
+            @foreach (var notification in Model.Notifications)
+            {
+                <li><div><strong>@notification.Title</strong><p>@notification.Body</p><time datetime="@notification.PublishedAtUtc.ToString("O")">@notification.PublishedAtUtc.ToLocalTime().ToString("g")</time></div><span class="dashboard-unread-label">@notification.UnreadChildren child@(notification.UnreadChildren == 1 ? "" : "ren") unread</span></li>
+            }
+        </ul>
+    }
+</section>
+
+<section class="dashboard-card dashboard-section dashboard-support-banner" aria-labelledby="parent-support-heading">
+    <div><span class="dashboard-eyebrow">SUPPORT FOR YOUR FAMILY</span><h2 id="parent-support-heading">Need help?</h2><p>Contact the support team for account assistance. Students submit and track their own accessibility grievances through the existing 72-hour SLA portal.</p></div>
+    <a class="dashboard-secondary-button" href="/#support">Open support guidance <span aria-hidden="true">→</span></a>
+</section>

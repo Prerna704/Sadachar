@@ -4,20 +4,12 @@ public enum UserRole
 {
     Student = 1,
     Teacher = 2,
-    Educator = 2,
-    Administrator = 3,
     Admin = 3,
-    Auditor = 4,
     Parent = 5,
-    Volunteer = 6
+    Volunteer = 6,
+    [Obsolete("Use Teacher. Existing Educator records are treated as teachers.")]
+    Educator = Teacher,
+    [Obsolete("Use Admin. Existing Auditor records are treated as administrators.")]
+    Auditor = Admin
 }
-
-public static class AppRoles
-{
-    public const string Student = "Student";
-    public const string Teacher = "Teacher";
-    public const string Administrator = "Administrator";
-    public const string Admin = "Administrator";
-}
-
 

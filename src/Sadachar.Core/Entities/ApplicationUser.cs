@@ -16,22 +16,20 @@ public class ApplicationUser : IdentityUser
     [Required]
     public DisabilityType Disability { get; set; } = DisabilityType.None;
 
+    [MaxLength(500)]
+    public string? ProfilePhotoUrl { get; set; }
+
+    [MaxLength(1)]
+    public string StudentCategory { get; set; } = "A";
+
+    [MaxLength(60)]
+    public string ClassLevel { get; set; } = "Class 10";
+
     public bool IsActive { get; set; } = true;
-
-    [MaxLength(100)]
-    public string? AccessibilityNeed { get; set; }
-
-    [MaxLength(100)]
-    public string? Department { get; set; }
 
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
 
     // Navigation properties
-    public virtual AccessibilityProfile? AccessibilityProfile { get; set; }
-    public virtual ICollection<Enrollment> Enrollments { get; set; } = new List<Enrollment>();
-    public virtual ICollection<Course> TaughtCourses { get; set; } = new List<Course>();
-    public virtual ICollection<Ticket> Tickets { get; set; } = new List<Ticket>();
-    public virtual ICollection<TicketComment> TicketComments { get; set; } = new List<TicketComment>();
     public virtual ICollection<GrievanceTicket> GrievanceTickets { get; set; } = new List<GrievanceTicket>();
     public virtual ICollection<ComplianceLog> AuditedComplianceLogs { get; set; } = new List<ComplianceLog>();
 }
