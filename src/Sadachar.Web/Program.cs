@@ -22,7 +22,7 @@ if (!string.IsNullOrWhiteSpace(dataProtectionKeysDirectory))
 }
 
 // 1. Flexible Database Configuration (In-Memory for zero-friction demo / SQL Server for production)
-var useInMemory = builder.Configuration.GetValue<bool>("UseInMemoryDatabase", true);
+var useInMemory = builder.Configuration.GetValue<bool>("UseInMemoryDatabase", false);
 
 if (useInMemory)
 {
@@ -94,6 +94,7 @@ builder.Services.AddScoped<IComplianceRepository, ComplianceRepository>();
 builder.Services.AddScoped<IGrievanceRepository, GrievanceRepository>();
 builder.Services.AddScoped<IConductRepository, ConductRepository>();
 builder.Services.AddScoped<ISlaEscalationService, SlaEscalationService>();
+builder.Services.AddScoped<NotificationService>();
 
 // 4. Register Continuous Autonomous Background SLA Daemon
 builder.Services.AddHostedService<SlaEscalationBackgroundService>();
@@ -113,6 +114,14 @@ builder.Services.AddSwaggerGen(c =>
 });
 
 var app = builder.Build();
+if (useInMemory)
+{
+    app.Logger.LogWarning("Using a temporary in-memory database. Accounts, courses, and learning records will be lost when the app stops.");
+}
+else
+{
+    app.Logger.LogInformation("Using persistent SQL Server storage for accounts, courses, and learning records.");
+}
 
 // Apply database schema. Only the resource category taxonomy is initialized; resource content is published through authenticated workflows.
 using (var scope = app.Services.CreateScope())
@@ -120,6 +129,14 @@ using (var scope = app.Services.CreateScope())
     var context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
     if (useInMemory) await context.Database.EnsureCreatedAsync();
     else await context.Database.MigrateAsync();
+    // Migrate legacy volunteer rows in-place. This preserves users and assignments
+    // while making the canonical role claim Teacher for subsequent logins.
+    var legacyTeachers = await context.Users.Where(user => user.Role == UserRole.Volunteer).ToListAsync();
+    if (legacyTeachers.Count > 0)
+    {
+        foreach (var user in legacyTeachers) user.Role = UserRole.Teacher;
+        await context.SaveChangesAsync();
+    }
     await ResourceCatalogSeeder.SeedAsync(context);
 
     var bootstrapEmail = builder.Configuration["BootstrapAdmin:Email"];

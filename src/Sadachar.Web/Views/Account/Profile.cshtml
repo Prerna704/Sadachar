@@ -1,43 +1,246 @@
-@model ApplicationUser
+@model Sadachar.Web.ViewModels.ProfilePageViewModel
 @{
-    ViewData["Title"] = "My account";
+    Layout = "/Views/Shared/_DashboardLayout.cshtml";
+    var initials = string.Join("", Model.FullName
+        .Split(' ', StringSplitOptions.RemoveEmptyEntries)
+        .Take(2)
+        .Select(part => part[..1].ToUpperInvariant()));
+    var profileMessage = TempData["ProfileMessage"] as string;
 }
-<!DOCTYPE html>
-<html lang="en" data-theme="@(ViewData["InitialTheme"] as string ?? "light")">
-<head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#f7f5fc" />
-    <script src="/js/theme.js?v=theme-1"></script>
-    <title>@ViewData["Title"] - Sadachar</title>
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" />
-    <link rel="stylesheet" href="/css/accessed.css?v=theme-2" />
-    <link rel="stylesheet" href="/css/theme.css?v=theme-1" />
-</head>
-<body>
-    <partial name="_ThemeToggle" />
-    <main class="container py-5">
-        <div class="row justify-content-center">
-            <div class="col-sm-10 col-md-7 col-lg-5">
-                <section class="accessed-card" aria-labelledby="profile-heading">
-                    <h1 id="profile-heading" class="h2">Signed in successfully</h1>
-                    <dl>
-                        <dt>Name</dt>
-                        <dd>@Model.FullName</dd>
-                        <dt>Email</dt>
-                        <dd>@Model.Email</dd>
-                        <dt>Access level</dt>
-                        <dd>@Model.Role</dd>
-                        <dt>Account ID</dt>
-                        <dd><code>@Model.Id</code></dd>
-                    </dl>
-                    <a href="/" class="btn-accessed-primary">Open Sadachar portal</a>
-                    <form asp-action="Logout" method="post" class="mt-3">
-                        <button type="submit" class="btn-accessed-secondary">Sign out</button>
-                    </form>
-                </section>
+
+<section class="profile-hero" aria-labelledby="profile-heading">
+    @if (!string.IsNullOrWhiteSpace(Model.ProfilePhotoUrl))
+    {
+        <img class="profile-avatar profile-avatar-photo" src="@Model.ProfilePhotoUrl" alt="@Model.FullName profile photo" />
+    }
+    else
+    {
+        <div class="profile-avatar" aria-hidden="true">@initials</div>
+    }
+    <div class="profile-hero-copy">
+        <span class="dashboard-eyebrow">YOUR ACCOUNT</span>
+        <h2 id="profile-heading">@Model.FullName</h2>
+        <p>@Model.Email</p>
+        <span class="profile-role-badge">@Model.Role</span>
+        @if (Model.Role == "Student")
+        {
+            <span class="profile-role-badge">Category @Model.StudentCategory</span>
+        }
+    </div>
+</section>
+
+@if (!string.IsNullOrWhiteSpace(profileMessage))
+{
+    <p class="profile-feedback" role="status">@profileMessage</p>
+}
+
+<div class="profile-grid">
+    <section class="dashboard-card profile-card" aria-labelledby="profile-details-heading">
+        <div class="dashboard-section-heading">
+            <div>
+                <span class="dashboard-eyebrow">PERSONAL DETAILS</span>
+                <h2 id="profile-details-heading">Profile information</h2>
+            </div>
+            <details class="profile-edit" open="@(Model.OpenEditPanel ? "open" : null)">
+                <summary class="dashboard-secondary-button">Edit profile</summary>
+                <form asp-action="UpdateProfile" method="post" class="profile-form">
+                    <div asp-validation-summary="ModelOnly" class="profile-validation" role="alert"></div>
+                    <label asp-for="Edit.FullName">Full name</label>
+                    <input asp-for="Edit.FullName" autocomplete="name" maxlength="150" />
+                    <span asp-validation-for="Edit.FullName" class="profile-validation"></span>
+                    @if (Model.Role == "Student")
+                    {
+                        <label asp-for="Edit.StudentCategory">Student category</label>
+                        <select asp-for="Edit.StudentCategory">
+                            <option value="A">A</option>
+                            <option value="B">B</option>
+                            <option value="C">C</option>
+                        </select>
+                        <span asp-validation-for="Edit.StudentCategory" class="profile-validation"></span>
+                    }
+                    <p class="dashboard-muted">Your email address and role are managed separately and cannot be changed here.</p>
+                    <div class="profile-actions">
+                        <button class="dashboard-primary-button" type="submit">Save changes</button>
+                        <button class="dashboard-secondary-button" type="button" data-profile-cancel>Cancel</button>
+                    </div>
+                </form>
+            </details>
+        </div>
+        <dl class="profile-data-list">
+            <div><dt>Full name</dt><dd>@Model.FullName</dd></div>
+            <div><dt>Email address</dt><dd>@Model.Email</dd></div>
+            <div><dt>User role</dt><dd>@Model.Role</dd></div>
+        </dl>
+    </section>
+
+    @if (Model.Role == "Student")
+    {
+        <section class="dashboard-card profile-card" aria-labelledby="student-summary-heading">
+            <div class="dashboard-section-heading">
+                <div>
+                    <span class="dashboard-eyebrow">STUDENT RECORD</span>
+                    <h2 id="student-summary-heading">Learning and certificates</h2>
+                </div>
+            </div>
+            <dl class="profile-data-list">
+                <div><dt>Student ID</dt><dd>@Model.StudentId</dd></div>
+                <div><dt>Enrolled courses</dt><dd>@Model.EnrolledCourseCount</dd></div>
+                <div><dt>Completed courses</dt><dd>@Model.CompletedCourseCount</dd></div>
+                <div><dt>Certificates earned</dt><dd>@Model.EarnedCertificateCount</dd></div>
+                <div><dt>Student category</dt><dd><span class="profile-status">@Model.StudentCategory</span></dd></div>
+            </dl>
+            <div class="profile-actions profile-download-actions">
+                <a class="dashboard-primary-button" href="/Account/DownloadStudentId">Download student ID</a>
+                <a class="dashboard-secondary-button" href="/Dashboard#certificates">View certificates</a>
+            </div>
+        </section>
+
+        <section class="dashboard-card profile-card" aria-labelledby="profile-photo-heading">
+            <div class="dashboard-section-heading">
+                <div>
+                    <span class="dashboard-eyebrow">STUDENT IDENTITY</span>
+                    <h2 id="profile-photo-heading">Profile photo</h2>
+                </div>
+            </div>
+            <form asp-action="UploadProfilePhoto" method="post" enctype="multipart/form-data" class="profile-form">
+                <label for="profile-photo">Upload JPG, PNG, or WebP (maximum 5 MB)</label>
+                <input id="profile-photo" name="photo" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" />
+                <button class="dashboard-primary-button" type="submit">Upload photo</button>
+            </form>
+        </section>
+    }
+
+    <section class="dashboard-card profile-card" aria-labelledby="account-information-heading">
+        <div class="dashboard-section-heading">
+            <div>
+                <span class="dashboard-eyebrow">ACCOUNT</span>
+                <h2 id="account-information-heading">Account information</h2>
             </div>
         </div>
-    </main>
-</body>
-</html>
+        <dl class="profile-data-list">
+            <div><dt>Member since</dt><dd><time datetime="@Model.CreatedAtUtc.ToString("O")">@Model.CreatedAtUtc.ToLocalTime().ToString("MMMM d, yyyy")</time></dd></div>
+            <div><dt>Account status</dt><dd><span class="profile-status">Active</span></dd></div>
+            <div><dt>Email status</dt><dd>@(Model.EmailConfirmed ? "Verified" : "Not verified")</dd></div>
+        </dl>
+    </section>
+
+    <section class="dashboard-card profile-card" id="security" aria-labelledby="security-heading">
+        <div class="dashboard-section-heading">
+            <div>
+                <span class="dashboard-eyebrow">PROTECT YOUR ACCOUNT</span>
+                <h2 id="security-heading">Account security</h2>
+            </div>
+        </div>
+        <dl class="profile-data-list">
+            <div><dt>Password</dt><dd>Hidden for your security</dd></div>
+            <div><dt>Two-step verification</dt><dd>@(Model.TwoFactorEnabled ? "Enabled" : "Not enabled")</dd></div>
+        </dl>
+        <form asp-action="ChangePassword" method="post" class="profile-form profile-password-form">
+            <div asp-validation-summary="ModelOnly" class="profile-validation" role="alert"></div>
+            <label asp-for="Password.CurrentPassword">Current password</label>
+            <input asp-for="Password.CurrentPassword" type="password" autocomplete="current-password" />
+            <span asp-validation-for="Password.CurrentPassword" class="profile-validation"></span>
+            <label asp-for="Password.NewPassword">New password</label>
+            <input asp-for="Password.NewPassword" type="password" autocomplete="new-password" />
+            <span asp-validation-for="Password.NewPassword" class="profile-validation"></span>
+            <label asp-for="Password.ConfirmPassword">Confirm new password</label>
+            <input asp-for="Password.ConfirmPassword" type="password" autocomplete="new-password" />
+            <span asp-validation-for="Password.ConfirmPassword" class="profile-validation"></span>
+            <p class="dashboard-muted">Use at least 8 characters and include a number.</p>
+            <button class="dashboard-primary-button" type="submit">Change password</button>
+        </form>
+    </section>
+
+    <section class="dashboard-card profile-card" aria-labelledby="accessibility-heading">
+        <div class="dashboard-section-heading">
+            <div>
+                <span class="dashboard-eyebrow">MAKE IT YOURS</span>
+                <h2 id="accessibility-heading">Accessibility preferences</h2>
+            </div>
+        </div>
+        <form asp-action="SavePreferences" method="post" class="profile-form">
+            <div asp-validation-summary="ModelOnly" class="profile-validation" role="alert"></div>
+            <div class="profile-preference-grid">
+                <div>
+                    <label asp-for="Preferences.FontSize">Text size</label>
+                    <select asp-for="Preferences.FontSize">
+                        <option value="90">90%</option>
+                        <option value="100">100%</option>
+                        <option value="125">125%</option>
+                        <option value="150">150%</option>
+                        <option value="175">175%</option>
+                        <option value="200">200%</option>
+                    </select>
+                </div>
+                <div>
+                    <label asp-for="Preferences.FontFamily">Font style</label>
+                    <select asp-for="Preferences.FontFamily">
+                        <option value="default">Default</option>
+                        <option value="dyslexia">Easy reading</option>
+                        <option value="mono">Monospaced</option>
+                    </select>
+                </div>
+                <div>
+                    <label asp-for="Preferences.Theme">Color theme</label>
+                    <select asp-for="Preferences.Theme">
+                        <option value="light">Light</option>
+                        <option value="dark">Dark</option>
+                        <option value="high-contrast">High contrast</option>
+                    </select>
+                </div>
+                <div>
+                    <label asp-for="Preferences.LineSpacing">Line spacing</label>
+                    <select asp-for="Preferences.LineSpacing">
+                        <option value="1.2">Compact</option>
+                        <option value="1.6">Standard</option>
+                        <option value="2">Relaxed</option>
+                        <option value="2.5">Extra spacious</option>
+                        <option value="3">Maximum</option>
+                    </select>
+                </div>
+            </div>
+            <label class="profile-toggle"><input asp-for="Preferences.ReduceMotion" /> Reduce motion</label>
+            <label class="profile-toggle"><input asp-for="Preferences.UnderlineLinks" /> Always underline links</label>
+            <label class="profile-toggle"><input asp-for="Preferences.ReadAloud" /> Enable read aloud</label>
+            <label class="profile-toggle"><input asp-for="Preferences.LargeTargets" /> Large buttons and touch targets</label>
+            <label class="profile-toggle"><input asp-for="Preferences.VisualAlerts" /> Visual alerts instead of sound-only alerts</label>
+            <label class="profile-toggle"><input asp-for="Preferences.SimpleLanguage" /> Simple layout and short reading text</label>
+            <label class="profile-toggle"><input asp-for="Preferences.VoiceControl" /> Enable voice navigation controls</label>
+            <div class="profile-actions">
+                <button class="dashboard-primary-button" type="submit">Save preferences</button>
+                <button class="dashboard-secondary-button" type="button" data-profile-cancel>Cancel</button>
+            </div>
+        </form>
+    </section>
+
+    <section class="dashboard-card profile-card profile-notifications" aria-labelledby="notifications-heading">
+        <div class="dashboard-section-heading">
+            <div>
+                <span class="dashboard-eyebrow">STAY INFORMED</span>
+                <h2 id="notifications-heading">Notification preferences</h2>
+            </div>
+        </div>
+        <form asp-action="SavePreferences" method="post" class="profile-form">
+            <input name="Preferences.FontSize" type="hidden" value="@Model.Preferences.FontSize" />
+            <input name="Preferences.FontFamily" type="hidden" value="@Model.Preferences.FontFamily" />
+            <input name="Preferences.Theme" type="hidden" value="@Model.Preferences.Theme" />
+            <input name="Preferences.LineSpacing" type="hidden" value="@Model.Preferences.LineSpacing" />
+            <input name="Preferences.ReduceMotion" type="hidden" value="@Model.Preferences.ReduceMotion.ToString().ToLowerInvariant()" />
+            <input name="Preferences.UnderlineLinks" type="hidden" value="@Model.Preferences.UnderlineLinks.ToString().ToLowerInvariant()" />
+            <input name="Preferences.ReadAloud" type="hidden" value="@Model.Preferences.ReadAloud.ToString().ToLowerInvariant()" />
+            <input name="Preferences.LargeTargets" type="hidden" value="@Model.Preferences.LargeTargets.ToString().ToLowerInvariant()" />
+            <input name="Preferences.VisualAlerts" type="hidden" value="@Model.Preferences.VisualAlerts.ToString().ToLowerInvariant()" />
+            <input name="Preferences.SimpleLanguage" type="hidden" value="@Model.Preferences.SimpleLanguage.ToString().ToLowerInvariant()" />
+            <input name="Preferences.VoiceControl" type="hidden" value="@Model.Preferences.VoiceControl.ToString().ToLowerInvariant()" />
+            <div asp-validation-summary="ModelOnly" class="profile-validation" role="alert"></div>
+            <label class="profile-toggle"><input asp-for="Preferences.EmailNotifications" /> Email notifications</label>
+            <label class="profile-toggle"><input asp-for="Preferences.LearningReminders" /> Learning reminders</label>
+            <label class="profile-toggle"><input asp-for="Preferences.GrievanceUpdates" /> Grievance updates</label>
+            <p class="dashboard-muted">These choices are saved to your account and can be changed at any time.</p>
+            <div class="profile-actions">
+                <button class="dashboard-primary-button" type="submit">Save changes</button>
+                <button class="dashboard-secondary-button" type="button" data-profile-cancel>Cancel</button>
+            </div>
+        </form>
+    </section>
+</div>

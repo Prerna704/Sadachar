@@ -16,7 +16,15 @@ public class GrievanceTicket
     public virtual ApplicationUser Student { get; set; } = null!;
 
     [Required]
-    [MaxLength(2000)]
+    [MaxLength(200)]
+    public string Subject { get; set; } = string.Empty;
+
+    [Required]
+    [MaxLength(100)]
+    public string Category { get; set; } = "Other";
+
+    [Required]
+    [MaxLength(4000)]
     public string IssueDescription { get; set; } = string.Empty;
 
     [Required]
@@ -32,8 +40,12 @@ public class GrievanceTicket
 
     public DateTime? ResolvedAt { get; set; }
 
-    [MaxLength(1000)]
+    [MaxLength(2000)]
     public string? ResolutionNotes { get; set; }
+
+    public virtual ICollection<GrievanceAttachment> Attachments { get; set; } = new List<GrievanceAttachment>();
+
+    public virtual ICollection<GrievanceUpdate> Updates { get; set; } = new List<GrievanceUpdate>();
 
     public GrievanceTicket()
     {

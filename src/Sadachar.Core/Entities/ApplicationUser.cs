@@ -16,6 +16,12 @@ public class ApplicationUser : IdentityUser
     [Required]
     public DisabilityType Disability { get; set; } = DisabilityType.None;
 
+    [MaxLength(500)]
+    public string? ProfilePhotoUrl { get; set; }
+
+    [MaxLength(1)]
+    public string StudentCategory { get; set; } = "A";
+
     public bool IsActive { get; set; } = true;
 
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;

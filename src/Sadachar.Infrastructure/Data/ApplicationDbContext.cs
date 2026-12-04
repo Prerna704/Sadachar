@@ -13,6 +13,8 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
 
     public DbSet<ComplianceLog> ComplianceLogs => Set<ComplianceLog>();
     public DbSet<GrievanceTicket> GrievanceTickets => Set<GrievanceTicket>();
+    public DbSet<GrievanceAttachment> GrievanceAttachments => Set<GrievanceAttachment>();
+    public DbSet<GrievanceUpdate> GrievanceUpdates => Set<GrievanceUpdate>();
     public DbSet<ConductLog> ConductLogs => Set<ConductLog>();
     public DbSet<Course> Courses => Set<Course>();
     public DbSet<Lesson> Lessons => Set<Lesson>();
@@ -21,6 +23,9 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<Enrollment> Enrollments => Set<Enrollment>();
     public DbSet<ParentStudentLink> ParentStudentLinks => Set<ParentStudentLink>();
     public DbSet<VolunteerStudentAssignment> VolunteerStudentAssignments => Set<VolunteerStudentAssignment>();
+    // Compatibility-facing name for the teacher assignment workflow. The existing
+    // table is retained so existing assignment data is not recreated or lost.
+    public DbSet<VolunteerStudentAssignment> TeacherStudentAssignments => Set<VolunteerStudentAssignment>();
     public DbSet<LearningActivity> LearningActivities => Set<LearningActivity>();
     public DbSet<ResourceBookmark> ResourceBookmarks => Set<ResourceBookmark>();
     public DbSet<LessonBookmark> LessonBookmarks => Set<LessonBookmark>();
@@ -32,6 +37,8 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<AssignmentSubmission> AssignmentSubmissions => Set<AssignmentSubmission>();
     public DbSet<Quiz> Quizzes => Set<Quiz>();
     public DbSet<QuizAttempt> QuizAttempts => Set<QuizAttempt>();
+    public DbSet<CourseCertificate> CourseCertificates => Set<CourseCertificate>();
+    public DbSet<Notification> Notifications => Set<Notification>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -50,10 +57,33 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
         {
             entity.HasIndex(e => e.Status);
             entity.HasIndex(e => e.SLAExpiryDateTime);
+            entity.HasIndex(e => new { e.StudentId, e.CreatedAt });
+            entity.Property(e => e.Subject).HasMaxLength(200).IsRequired();
+            entity.Property(e => e.Category).HasMaxLength(100).IsRequired();
+            entity.Property(e => e.IssueDescription).HasMaxLength(4000).IsRequired();
+            entity.Property(e => e.ResolutionNotes).HasMaxLength(2000);
             entity.HasOne(e => e.Student)
                   .WithMany(u => u.GrievanceTickets)
                   .HasForeignKey(e => e.StudentId)
                   .OnDelete(DeleteBehavior.Restrict);
+            entity.HasMany(e => e.Attachments).WithOne(e => e.Ticket).HasForeignKey(e => e.TicketId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasMany(e => e.Updates).WithOne(e => e.Ticket).HasForeignKey(e => e.TicketId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<GrievanceAttachment>(entity =>
+        {
+            entity.HasIndex(e => e.TicketId);
+            entity.Property(e => e.OriginalFileName).HasMaxLength(260).IsRequired();
+            entity.Property(e => e.StorageKey).HasMaxLength(120).IsRequired();
+            entity.Property(e => e.ContentType).HasMaxLength(120).IsRequired();
+            entity.Property(e => e.UploadedByUserId).IsRequired();
+        });
+
+        builder.Entity<GrievanceUpdate>(entity =>
+        {
+            entity.HasIndex(e => new { e.TicketId, e.CreatedAtUtc });
+            entity.Property(e => e.Message).HasMaxLength(2000).IsRequired();
+            entity.HasOne(e => e.Actor).WithMany().HasForeignKey(e => e.ActorUserId).OnDelete(DeleteBehavior.SetNull);
         });
 
         // ConductLog Configurations
@@ -67,6 +97,9 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
         builder.Entity<Course>().HasIndex(x => x.IsPublished);
         builder.Entity<ResourceCategory>().HasIndex(x => x.Name).IsUnique();
         builder.Entity<AccessibilityPreference>().Property(x => x.LineSpacing).HasPrecision(3, 2);
+        builder.Entity<AccessibilityPreference>().Property(x => x.EmailNotifications).HasDefaultValue(true);
+        builder.Entity<AccessibilityPreference>().Property(x => x.LearningReminders).HasDefaultValue(true);
+        builder.Entity<AccessibilityPreference>().Property(x => x.GrievanceUpdates).HasDefaultValue(true);
         builder.Entity<Lesson>().HasOne(x => x.Course).WithMany(x => x.Lessons).HasForeignKey(x => x.CourseId).OnDelete(DeleteBehavior.Cascade);
         builder.Entity<LearningResource>().HasOne<Course>().WithMany().HasForeignKey(x => x.CourseId).OnDelete(DeleteBehavior.SetNull);
         builder.Entity<Enrollment>().HasIndex(x => new { x.UserId, x.CourseId }).IsUnique();
@@ -103,6 +136,18 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
         builder.Entity<QuizAttempt>().HasIndex(x => new { x.UserId, x.AttemptedAtUtc });
         builder.Entity<QuizAttempt>().HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
         builder.Entity<QuizAttempt>().HasOne<Quiz>().WithMany().HasForeignKey(x => x.QuizId).OnDelete(DeleteBehavior.Cascade);
+        builder.Entity<CourseCertificate>(entity =>
+        {
+            entity.HasIndex(x => x.VerificationId).IsUnique();
+            entity.HasIndex(x => new { x.UserId, x.CourseId }).IsUnique();
+            entity.HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+        builder.Entity<Notification>(entity =>
+        {
+            entity.HasIndex(x => new { x.UserId, x.CreatedAtUtc });
+            entity.HasIndex(x => new { x.UserId, x.SourceType, x.SourceId }).IsUnique();
+            entity.HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
     }
 }
 

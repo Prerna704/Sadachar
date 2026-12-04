@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Sadachar.Core.Entities;
 using Sadachar.Infrastructure.Data;
+using Sadachar.Web.Services;
 
 namespace Sadachar.Web.Controllers;
 
@@ -11,10 +12,10 @@ namespace Sadachar.Web.Controllers;
 [Authorize]
 [Route("api/learning")]
 [AutoValidateAntiforgeryToken]
-public class LearningController(ApplicationDbContext db, IWebHostEnvironment environment) : ControllerBase
+public class LearningController(ApplicationDbContext db, IWebHostEnvironment environment, NotificationService notifications) : ControllerBase
 {
     private string UserId => User.FindFirstValue(ClaimTypes.NameIdentifier)!;
-    private bool IsStaff => User.IsInRole("Admin") || User.IsInRole("Educator");
+    private bool IsStaff => User.IsInRole("Admin") || User.IsInRole("Teacher");
     private static bool IsSafeContentUrl(string? value)
     {
         if (string.IsNullOrWhiteSpace(value)) return false;
@@ -35,7 +36,9 @@ public class LearningController(ApplicationDbContext db, IWebHostEnvironment env
             Last = db.LearningActivities.Where(a => a.UserId == id && a.CourseId == c.Id).Max(a => (DateTime?)a.OccurredAtUtc)
         }).ToListAsync(ct);
         var activities = db.LearningActivities.Where(a => a.UserId == id);
-        var tickets = await db.GrievanceTickets.CountAsync(t => t.StudentId == id && (int)t.Status < 3, ct);
+        var tickets = await db.GrievanceTickets.CountAsync(t => t.StudentId == id
+            && t.Status != Sadachar.Core.Enums.TicketStatus.Resolved
+            && t.Status != Sadachar.Core.Enums.TicketStatus.Rejected, ct);
         var activeCourses = courses.Select(c => new {
             c.Id, c.Title, c.Subject, c.Lessons, c.Completed, c.Last,
             Progress = c.Lessons.Count == 0 ? 0 : (int)Math.Round(100d * c.Completed / c.Lessons.Count),
@@ -161,13 +164,13 @@ public class LearningController(ApplicationDbContext db, IWebHostEnvironment env
         });
     }
 
-    [HttpGet("volunteer-home")]
-    [Authorize(Roles = "Volunteer")]
-    public async Task<IActionResult> VolunteerHome(CancellationToken ct)
+    [HttpGet("teacher-home")]
+    [Authorize(Roles = "Teacher")]
+    public async Task<IActionResult> TeacherHome(CancellationToken ct)
     {
-        var volunteerId = UserId;
-        var students = await db.VolunteerStudentAssignments.AsNoTracking()
-            .Where(assignment => assignment.VolunteerUserId == volunteerId)
+        var teacherId = UserId;
+        var students = await db.TeacherStudentAssignments.AsNoTracking()
+            .Where(assignment => assignment.VolunteerUserId == teacherId)
             .Join(db.Users.AsNoTracking().Where(user => user.IsActive && user.Role == Sadachar.Core.Enums.UserRole.Student),
                 assignment => assignment.StudentUserId, user => user.Id,
                 (assignment, user) => new { user.Id, user.FullName })
@@ -186,15 +189,16 @@ public class LearningController(ApplicationDbContext db, IWebHostEnvironment env
                 }).ToListAsync(ct);
         var activities = await db.ScheduleEvents.AsNoTracking()
             .Where(item => item.StartsAtUtc >= DateTime.UtcNow &&
-                (item.UserId == volunteerId || (item.UserId == null && item.CourseId == null) ||
+                (item.UserId == teacherId || (item.UserId == null && item.CourseId == null) ||
                  (item.UserId != null && studentIds.Contains(item.UserId)) ||
                  (item.CourseId != null && courseIds.Contains(item.CourseId.Value))))
             .OrderBy(item => item.StartsAtUtc).Take(10)
             .Select(item => new { item.Id, item.Title, item.Type, item.StartsAtUtc, item.EndsAtUtc, item.AccessNotes, item.UserId })
             .ToListAsync(ct);
         var tasks = await db.GrievanceTickets.AsNoTracking()
-            .Where(ticket => studentIds.Contains(ticket.StudentId) &&
-                (ticket.Status == Sadachar.Core.Enums.TicketStatus.Open || ticket.Status == Sadachar.Core.Enums.TicketStatus.InProgress || ticket.Status == Sadachar.Core.Enums.TicketStatus.Escalated))
+            .Where(ticket => studentIds.Contains(ticket.StudentId)
+                && ticket.Status != Sadachar.Core.Enums.TicketStatus.Resolved
+                && ticket.Status != Sadachar.Core.Enums.TicketStatus.Rejected)
             .OrderBy(ticket => ticket.CreatedAt).Take(10)
             .Select(ticket => new { ticket.TicketId, ticket.Status, ticket.CreatedAt, ticket.SLAExpiryDateTime, ticket.StudentId })
             .ToListAsync(ct);
@@ -233,7 +237,15 @@ public class LearningController(ApplicationDbContext db, IWebHostEnvironment env
         }
         return Ok(await query.OrderBy(c => c.Title).Select(c => new { c.Id, c.Title, c.Subject, c.Description,
             IsPublished = c.IsPublished, IsEnrolled = isAuthenticated && db.Enrollments.Any(e => e.UserId == id && e.CourseId == c.Id),
-            Lessons = c.Lessons.OrderBy(l => l.Order).Select(l => new { l.Id, l.Title, l.Order, l.DurationMinutes }).ToList() }).ToListAsync(ct));
+            Lessons = c.Lessons.OrderBy(l => l.Order).Select(l => new
+            {
+                l.Id,
+                l.Title,
+                l.Order,
+                l.DurationMinutes,
+                VideoUrl = IsSafeContentUrl(l.VideoUrl) ? l.VideoUrl : null,
+                TranscriptUrl = IsSafeContentUrl(l.TranscriptUrl) ? l.TranscriptUrl : null
+            }).ToList() }).ToListAsync(ct));
     }
 
     [HttpPost("courses/{courseId:guid}/enroll")]
@@ -250,12 +262,31 @@ public class LearningController(ApplicationDbContext db, IWebHostEnvironment env
     [HttpGet("lessons/{lessonId:guid}")]
     public async Task<IActionResult> Lesson(Guid lessonId, CancellationToken ct)
     {
-        var lesson = await db.Lessons.Include(l => l.Course).FirstOrDefaultAsync(l => l.Id == lessonId, ct);
+        var lesson = await db.Lessons.AsNoTracking().Include(l => l.Course).FirstOrDefaultAsync(l => l.Id == lessonId, ct);
         if (lesson is null) return NotFound();
         if (!IsStaff && !await db.Enrollments.AnyAsync(e => e.UserId == UserId && e.CourseId == lesson.CourseId, ct)) return Forbid();
-        var latest = await db.LearningActivities.Where(a => a.UserId == UserId && a.LessonId == lessonId).OrderByDescending(a => a.OccurredAtUtc).FirstOrDefaultAsync(ct);
+        var latest = await db.LearningActivities.Where(a => a.UserId == UserId && a.LessonId == lessonId &&
+                (a.ProgressPercent != null || a.MediaPositionSeconds != null))
+            .OrderByDescending(a => a.OccurredAtUtc).FirstOrDefaultAsync(ct);
         var isBookmarked = await db.LessonBookmarks.AnyAsync(b => b.UserId == UserId && b.LessonId == lessonId, ct);
-        return Ok(new { lesson.Id, lesson.Title, lesson.Content, lesson.Order, lesson.DurationMinutes, lesson.VideoUrl, lesson.TranscriptUrl, CourseTitle = lesson.Course!.Title, ProgressSeconds = latest?.ProgressSeconds ?? 0, MediaPositionSeconds = latest?.MediaPositionSeconds ?? 0, ProgressPercent = latest?.ProgressPercent ?? 0, IsCompleted = latest?.IsCompleted ?? false, IsBookmarked = isBookmarked });
+        var courseLessons = await db.Lessons.AsNoTracking().Where(l => l.CourseId == lesson.CourseId).OrderBy(l => l.Order)
+            .Select(l => new { l.Id, l.Title, l.Order, l.DurationMinutes,
+                IsCompleted = db.LearningActivities.Any(a => a.UserId == UserId && a.LessonId == l.Id && a.IsCompleted) }).ToListAsync(ct);
+        var resources = await db.LearningResources.AsNoTracking().Where(r => r.IsPublished && r.CourseId == lesson.CourseId)
+            .OrderBy(r => r.Title).Select(r => new { r.Id, r.Title, r.Description, r.Type, r.FileUrl, r.FileName }).ToListAsync(ct);
+        var quizzes = await db.Quizzes.AsNoTracking().Where(q => q.CourseId == lesson.CourseId && (q.IsPublished || IsStaff))
+            .OrderBy(q => q.Title).Select(q => new { q.Id, q.Title, q.Topic, Attempts = db.QuizAttempts.Count(a => a.UserId == UserId && a.QuizId == q.Id) }).ToListAsync(ct);
+        var index = courseLessons.FindIndex(l => l.Id == lesson.Id);
+        var completedCount = courseLessons.Count(l => l.IsCompleted);
+        return Ok(new { lesson.Id, lesson.Title, lesson.Content, lesson.LearningObjectives, lesson.Order, lesson.DurationMinutes,
+            lesson.VideoUrl, lesson.TranscriptUrl, CourseId = lesson.CourseId, CourseTitle = lesson.Course!.Title,
+            Lessons = courseLessons, PreviousLessonId = index > 0 ? courseLessons[index - 1].Id : (Guid?)null,
+            NextLessonId = index >= 0 && index + 1 < courseLessons.Count ? courseLessons[index + 1].Id : (Guid?)null,
+            CourseProgress = courseLessons.Count == 0 ? 0 : (int)Math.Round(100d * completedCount / courseLessons.Count),
+            CompletedLessons = completedCount, TotalLessons = courseLessons.Count, Resources = resources, Quizzes = quizzes,
+            ProgressSeconds = latest?.ProgressSeconds ?? 0, MediaPositionSeconds = latest?.MediaPositionSeconds ?? 0,
+            ProgressPercent = latest?.ProgressPercent ?? 0,
+            IsCompleted = await db.LearningActivities.AnyAsync(a => a.UserId == UserId && a.LessonId == lessonId && a.IsCompleted, ct), IsBookmarked = isBookmarked });
     }
 
     [HttpPost("lessons/{lessonId:guid}/bookmark")]
@@ -272,12 +303,33 @@ public class LearningController(ApplicationDbContext db, IWebHostEnvironment env
         return Ok(new { IsBookmarked = existing is null });
     }
 
+    [HttpPost("lessons/{lessonId:guid}/complete")]
+    [Authorize(Roles = "Student")]
+    public async Task<IActionResult> CompleteLesson(Guid lessonId, CancellationToken ct)
+    {
+        var lesson = await db.Lessons.AsNoTracking().Where(l => l.Id == lessonId)
+            .Select(l => new { l.Id, l.CourseId }).FirstOrDefaultAsync(ct);
+        if (lesson is null) return NotFound();
+        if (!await db.Enrollments.AnyAsync(e => e.UserId == UserId && e.CourseId == lesson.CourseId, ct)) return Forbid();
+        if (!await db.LearningActivities.AnyAsync(a => a.UserId == UserId && a.LessonId == lessonId && a.IsCompleted, ct))
+        {
+            db.LearningActivities.Add(new LearningActivity { UserId = UserId, CourseId = lesson.CourseId,
+                LessonId = lessonId, Type = "lesson", ProgressPercent = 100, IsCompleted = true });
+            await db.SaveChangesAsync(ct);
+        }
+        var total = await db.Lessons.CountAsync(l => l.CourseId == lesson.CourseId, ct);
+        var completed = await db.LearningActivities.Where(a => a.UserId == UserId && a.CourseId == lesson.CourseId && a.LessonId != null && a.IsCompleted)
+            .Select(a => a.LessonId).Distinct().CountAsync(ct);
+        return Ok(new { isCompleted = true, completedLessons = completed, totalLessons = total,
+            courseProgress = total == 0 ? 0 : (int)Math.Round(100d * completed / total) });
+    }
+
     public record ActivityRequest(Guid? LessonId, Guid? ResourceId, string Type, int ProgressSeconds, int? Score, bool IsCompleted, string? Topic, int? MediaPositionSeconds = null, int? ProgressPercent = null);
     [HttpPost("activities")]
-    [Authorize(Roles = "Student,Educator,Admin")]
+    [Authorize(Roles = "Student,Teacher,Admin")]
     public async Task<IActionResult> RecordActivity(ActivityRequest request, CancellationToken ct)
     {
-        if (request.ProgressSeconds < 0 || request.ProgressSeconds > 86400 || request.Score is not null || request.MediaPositionSeconds is < 0 or > 86400 || request.ProgressPercent is < 0 or > 100) return BadRequest();
+        if (request.ProgressSeconds < 0 || request.ProgressSeconds > 86400 || request.Score is not null || request.MediaPositionSeconds is < 0 or > 86400 || request.ProgressPercent is < 0 or > 100 || (request.LessonId is not null && request.IsCompleted)) return BadRequest();
         Guid? courseId = null;
         if (request.LessonId is Guid lessonId)
         {
@@ -396,16 +448,52 @@ public class LearningController(ApplicationDbContext db, IWebHostEnvironment env
     }
 
     [HttpGet("preferences")]
-    public async Task<IActionResult> Preferences(CancellationToken ct) => Ok(await db.AccessibilityPreferences.FindAsync([UserId], ct)
-        ?? new AccessibilityPreference { UserId = UserId });
+    public async Task<IActionResult> Preferences(CancellationToken ct)
+    {
+        var value = await db.AccessibilityPreferences.FindAsync([UserId], ct)
+            ?? new AccessibilityPreference();
+        return Ok(new
+        {
+            value.FontSize,
+            value.FontFamily,
+            value.Theme,
+            value.LineSpacing,
+            value.ReduceMotion,
+            value.UnderlineLinks,
+            value.ReadAloud,
+            value.LargeTargets,
+            value.VisualAlerts,
+            value.SimpleLanguage,
+            value.VoiceControl,
+            value.EmailNotifications,
+            value.LearningReminders,
+            value.GrievanceUpdates
+        });
+    }
 
     [HttpPut("preferences")]
     public async Task<IActionResult> SavePreferences(AccessibilityPreference value, CancellationToken ct)
     {
-        if (value.FontSize is < 80 or > 150 || value.LineSpacing is < 1 or > 3 || !new[] { "default", "dyslexia", "mono" }.Contains(value.FontFamily) || !new[] { "paper", "light", "dark", "high-contrast" }.Contains(value.Theme)) return BadRequest();
+        if (value.FontSize is < 80 or > 200 || value.LineSpacing is < 1 or > 3 || !new[] { "default", "dyslexia", "mono" }.Contains(value.FontFamily) || !new[] { "paper", "light", "dark", "high-contrast" }.Contains(value.Theme)) return BadRequest();
         var current = await db.AccessibilityPreferences.FindAsync([UserId], ct);
         if (current is null) { value.UserId = UserId; db.AccessibilityPreferences.Add(value); }
-        else { current.FontSize = value.FontSize; current.FontFamily = value.FontFamily; current.Theme = value.Theme; current.LineSpacing = value.LineSpacing; current.ReduceMotion = value.ReduceMotion; current.UnderlineLinks = value.UnderlineLinks; current.ReadAloud = value.ReadAloud; }
+        else
+        {
+            current.FontSize = value.FontSize;
+            current.FontFamily = value.FontFamily;
+            current.Theme = value.Theme;
+            current.LineSpacing = value.LineSpacing;
+            current.ReduceMotion = value.ReduceMotion;
+            current.UnderlineLinks = value.UnderlineLinks;
+            current.ReadAloud = value.ReadAloud;
+            current.LargeTargets = value.LargeTargets;
+            current.VisualAlerts = value.VisualAlerts;
+            current.SimpleLanguage = value.SimpleLanguage;
+            current.VoiceControl = value.VoiceControl;
+            current.EmailNotifications = value.EmailNotifications;
+            current.LearningReminders = value.LearningReminders;
+            current.GrievanceUpdates = value.GrievanceUpdates;
+        }
         await db.SaveChangesAsync(ct);
         Response.Cookies.Append("Sadachar.Theme", value.Theme == "paper" ? "light" : value.Theme, new CookieOptions
         {
@@ -479,17 +567,19 @@ public class LearningController(ApplicationDbContext db, IWebHostEnvironment env
 
     public record AssignmentInput(string Title, string Description, DateTime DueAtUtc, Guid CourseId, bool IsPublished);
     [HttpPost("admin/assignments")]
-    [Authorize(Roles = "Admin,Educator")]
+    [Authorize(Roles = "Admin,Teacher")]
     public async Task<IActionResult> CreateAssignment(AssignmentInput input, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(input.Title) || input.Title.Length > 180 || input.Description?.Length > 3000 || input.DueAtUtc <= DateTime.UtcNow || !await db.Courses.AnyAsync(c => c.Id == input.CourseId, ct)) return BadRequest();
         var item = new Assignment { CourseId = input.CourseId, Title = input.Title.Trim(), Description = input.Description ?? "", DueAtUtc = input.DueAtUtc, IsPublished = input.IsPublished };
-        db.Assignments.Add(item); await db.SaveChangesAsync(ct); return Created($"/api/learning/assignments/{item.Id}", item);
+        db.Assignments.Add(item); await db.SaveChangesAsync(ct);
+        if (item.IsPublished) { await notifications.NotifyStudentsAsync("assignment", "New assignment", $"{item.Title} is due {item.DueAtUtc.ToLocalTime():g}.", "/Dashboard#assignments", "assignment", item.Id.ToString(), item.CourseId, ct); await db.SaveChangesAsync(ct); }
+        return Created($"/api/learning/assignments/{item.Id}", item);
     }
 
     public record QuizInput(string Title, string Topic, Guid CourseId, List<QuizQuestionInput> Questions, bool IsPublished);
     [HttpPost("admin/quizzes")]
-    [Authorize(Roles = "Admin,Educator")]
+    [Authorize(Roles = "Admin,Teacher")]
     public async Task<IActionResult> CreateQuiz(QuizInput input, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(input.Title) || input.Title.Length > 180 || string.IsNullOrWhiteSpace(input.Topic) || input.Topic.Length > 100 || input.Questions.Count is < 1 or > 100 ||
@@ -499,27 +589,34 @@ public class LearningController(ApplicationDbContext db, IWebHostEnvironment env
         if (questionsJson.Length > 30000) return BadRequest();
         var quiz = new Quiz { CourseId = input.CourseId, Title = input.Title.Trim(), Topic = input.Topic.Trim(),
             QuestionsJson = questionsJson, IsPublished = input.IsPublished };
-        db.Quizzes.Add(quiz); await db.SaveChangesAsync(ct); return Created($"/api/learning/quizzes/{quiz.Id}", new { quiz.Id, quiz.Title });
+        db.Quizzes.Add(quiz); await db.SaveChangesAsync(ct);
+        if (quiz.IsPublished) { await notifications.NotifyStudentsAsync("assessment", "New assessment", $"The assessment {quiz.Title} is ready in your course.", "/Dashboard#assignments", "quiz", quiz.Id.ToString(), quiz.CourseId, ct); await db.SaveChangesAsync(ct); }
+        return Created($"/api/learning/quizzes/{quiz.Id}", new { quiz.Id, quiz.Title });
     }
 
     public record CourseInput(string Title, string Subject, string Description, bool IsPublished);
     [HttpPost("admin/courses")]
-    [Authorize(Roles = "Admin,Educator")]
+    [Authorize(Roles = "Admin,Teacher")]
     public async Task<IActionResult> CreateCourse(CourseInput input, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(input.Title) || input.Title.Length > 160 || string.IsNullOrWhiteSpace(input.Subject) || input.Subject.Length > 100 || input.Description?.Length > 2000) return BadRequest();
         var course = new Course { Title = input.Title.Trim(), Subject = input.Subject.Trim(), Description = input.Description?.Trim() ?? "", IsPublished = input.IsPublished };
-        db.Courses.Add(course); await db.SaveChangesAsync(ct); return Created($"/api/learning/courses/{course.Id}", course);
+        db.Courses.Add(course); await db.SaveChangesAsync(ct);
+        if (course.IsPublished) { await notifications.NotifyStudentsAsync("course", "New course available", $"{course.Title} is now available to explore.", "/#screen-resources", "course", course.Id.ToString(), null, ct); await db.SaveChangesAsync(ct); }
+        return Created($"/api/learning/courses/{course.Id}", course);
     }
 
     [HttpPut("admin/courses/{id:guid}")]
-    [Authorize(Roles = "Admin,Educator")]
+    [Authorize(Roles = "Admin,Teacher")]
     public async Task<IActionResult> UpdateCourse(Guid id, CourseInput input, CancellationToken ct)
     {
         var course = await db.Courses.FindAsync([id], ct); if (course is null) return NotFound();
+        var wasPublished = course.IsPublished;
         if (string.IsNullOrWhiteSpace(input.Title) || input.Title.Length > 160 || string.IsNullOrWhiteSpace(input.Subject) || input.Subject.Length > 100 || input.Description?.Length > 2000) return BadRequest();
         course.Title = input.Title.Trim(); course.Subject = input.Subject.Trim(); course.Description = input.Description?.Trim() ?? ""; course.IsPublished = input.IsPublished;
-        await db.SaveChangesAsync(ct); return NoContent();
+        await db.SaveChangesAsync(ct);
+        if (!wasPublished && course.IsPublished) { await notifications.NotifyStudentsAsync("course", "New course available", $"{course.Title} is now available to explore.", "/#screen-resources", "course", course.Id.ToString(), null, ct); await db.SaveChangesAsync(ct); }
+        return NoContent();
     }
 
     [HttpDelete("admin/courses/{id:guid}")]
@@ -532,13 +629,13 @@ public class LearningController(ApplicationDbContext db, IWebHostEnvironment env
     }
 
     [HttpPut("admin/lessons/{id:guid}")]
-    [Authorize(Roles = "Admin,Educator")]
+    [Authorize(Roles = "Admin,Teacher")]
     public async Task<IActionResult> UpdateLesson(Guid id, LessonInput input, CancellationToken ct)
     {
         var lesson = await db.Lessons.FindAsync([id], ct); if (lesson is null) return NotFound();
-        if (string.IsNullOrWhiteSpace(input.Title) || input.Title.Length > 160 || input.Content?.Length > 20000 || input.DurationMinutes < 0 || input.Order < 0 || (input.VideoUrl is not null && !IsSafeContentUrl(input.VideoUrl)) || (input.TranscriptUrl is not null && !IsSafeContentUrl(input.TranscriptUrl))) return BadRequest();
+        if (string.IsNullOrWhiteSpace(input.Title) || input.Title.Length > 160 || input.Content?.Length > 20000 || input.LearningObjectives?.Length > 4000 || input.DurationMinutes < 0 || input.Order < 0 || (input.VideoUrl is not null && !IsSafeContentUrl(input.VideoUrl)) || (input.TranscriptUrl is not null && !IsSafeContentUrl(input.TranscriptUrl))) return BadRequest();
         lesson.Title = input.Title.Trim(); lesson.Content = input.Content ?? ""; lesson.Order = input.Order; lesson.DurationMinutes = input.DurationMinutes;
-        lesson.VideoUrl = input.VideoUrl; lesson.TranscriptUrl = input.TranscriptUrl; await db.SaveChangesAsync(ct); return NoContent();
+        lesson.LearningObjectives = input.LearningObjectives?.Trim() ?? ""; lesson.VideoUrl = input.VideoUrl; lesson.TranscriptUrl = input.TranscriptUrl; await db.SaveChangesAsync(ct); return NoContent();
     }
 
     [HttpDelete("admin/lessons/{id:guid}")]
@@ -550,22 +647,25 @@ public class LearningController(ApplicationDbContext db, IWebHostEnvironment env
         db.Lessons.Remove(lesson); await db.SaveChangesAsync(ct); return NoContent();
     }
 
-    public record LessonInput(string Title, string Content, int Order, int DurationMinutes, string? VideoUrl, string? TranscriptUrl);
+    public record LessonInput(string Title, string Content, int Order, int DurationMinutes, string? VideoUrl, string? TranscriptUrl, string? LearningObjectives = null);
     [HttpPost("admin/courses/{courseId:guid}/lessons")]
-    [Authorize(Roles = "Admin,Educator")]
+    [Authorize(Roles = "Admin,Teacher")]
     public async Task<IActionResult> CreateLesson(Guid courseId, LessonInput input, CancellationToken ct)
     {
         if (!await db.Courses.AnyAsync(c => c.Id == courseId, ct)) return NotFound();
-        if (string.IsNullOrWhiteSpace(input.Title) || input.Title.Length > 160 || input.Content?.Length > 20000 || input.DurationMinutes < 0 || input.Order < 0 || (input.VideoUrl is not null && !IsSafeContentUrl(input.VideoUrl)) || (input.TranscriptUrl is not null && !IsSafeContentUrl(input.TranscriptUrl))) return BadRequest();
+        if (string.IsNullOrWhiteSpace(input.Title) || input.Title.Length > 160 || input.Content?.Length > 20000 || input.LearningObjectives?.Length > 4000 || input.DurationMinutes < 0 || input.Order < 0 || (input.VideoUrl is not null && !IsSafeContentUrl(input.VideoUrl)) || (input.TranscriptUrl is not null && !IsSafeContentUrl(input.TranscriptUrl))) return BadRequest();
         var lesson = new Lesson { CourseId = courseId, Title = input.Title.Trim(), Content = input.Content ?? "", Order = input.Order,
-            DurationMinutes = input.DurationMinutes, VideoUrl = input.VideoUrl, TranscriptUrl = input.TranscriptUrl };
-        db.Lessons.Add(lesson); await db.SaveChangesAsync(ct); return Created($"/api/learning/lessons/{lesson.Id}", lesson);
+            LearningObjectives = input.LearningObjectives?.Trim() ?? "", DurationMinutes = input.DurationMinutes, VideoUrl = input.VideoUrl, TranscriptUrl = input.TranscriptUrl };
+        db.Lessons.Add(lesson); await db.SaveChangesAsync(ct);
+        var course = await db.Courses.AsNoTracking().Where(c => c.Id == courseId).Select(c => new { c.Title, c.IsPublished }).SingleAsync(ct);
+        if (course.IsPublished) { await notifications.NotifyStudentsAsync("lesson", "New lesson available", $"{lesson.Title} was added to {course.Title}.", $"/Dashboard/Lesson/{lesson.Id}", "lesson", lesson.Id.ToString(), courseId, ct); await db.SaveChangesAsync(ct); }
+        return Created($"/api/learning/lessons/{lesson.Id}", lesson);
     }
 
     public record ResourceInput(string Title, string Description, string Type, string Category, string Subject, string? FileUrl, string? FileName, string? TranscriptUrl, Guid? CourseId, bool IsPublished,
         string Difficulty = "Beginner", int EstimatedMinutes = 15, string? ThumbnailUrl = null, string? AccessibilityNotes = null);
     [HttpPost("admin/resources")]
-    [Authorize(Roles = "Admin,Educator")]
+    [Authorize(Roles = "Admin,Teacher")]
     public async Task<IActionResult> CreateResource(ResourceInput input, CancellationToken ct)
     {
         if (!ValidResourceInput(input)) return BadRequest();
@@ -574,23 +674,28 @@ public class LearningController(ApplicationDbContext db, IWebHostEnvironment env
             Category = input.Category ?? "", Subject = input.Subject ?? "", Difficulty = input.Difficulty, EstimatedMinutes = input.EstimatedMinutes,
             FileUrl = input.FileUrl, FileName = input.FileName, TranscriptUrl = input.TranscriptUrl, ThumbnailUrl = input.ThumbnailUrl,
             AccessibilityNotes = input.AccessibilityNotes, CourseId = input.CourseId, IsPublished = input.IsPublished };
-        db.LearningResources.Add(r); await db.SaveChangesAsync(ct); return Created($"/api/learning/resources/{r.Id}", r);
+        db.LearningResources.Add(r); await db.SaveChangesAsync(ct);
+        if (r.IsPublished) { await notifications.NotifyStudentsAsync("resource", "New learning resource", $"{r.Title} is now available in your study resources.", "/#screen-resources", "resource", r.Id.ToString(), r.CourseId, ct); await db.SaveChangesAsync(ct); }
+        return Created($"/api/learning/resources/{r.Id}", r);
     }
 
     [HttpPut("admin/resources/{id:guid}")]
-    [Authorize(Roles = "Admin,Educator")]
+    [Authorize(Roles = "Admin,Teacher")]
     public async Task<IActionResult> UpdateResource(Guid id, ResourceInput input, CancellationToken ct)
     {
         var r = await db.LearningResources.FindAsync([id], ct); if (r is null) return NotFound();
+        var wasPublished = r.IsPublished;
         if (!ValidResourceInput(input)) return BadRequest();
         r.Title = input.Title.Trim(); r.Description = input.Description ?? ""; r.Type = input.Type; r.Category = input.Category ?? "";
         r.Subject = input.Subject ?? ""; r.Difficulty = input.Difficulty; r.EstimatedMinutes = input.EstimatedMinutes;
         r.FileUrl = input.FileUrl; r.FileName = input.FileName; r.TranscriptUrl = input.TranscriptUrl; r.ThumbnailUrl = input.ThumbnailUrl; r.AccessibilityNotes = input.AccessibilityNotes;
-        r.CourseId = input.CourseId; r.IsPublished = input.IsPublished; await db.SaveChangesAsync(ct); return NoContent();
+        r.CourseId = input.CourseId; r.IsPublished = input.IsPublished; await db.SaveChangesAsync(ct);
+        if (!wasPublished && r.IsPublished) { await notifications.NotifyStudentsAsync("resource", "New learning resource", $"{r.Title} is now available in your study resources.", "/#screen-resources", "resource", r.Id.ToString(), r.CourseId, ct); await db.SaveChangesAsync(ct); }
+        return NoContent();
     }
 
     [HttpDelete("admin/resources/{id:guid}")]
-    [Authorize(Roles = "Admin")]
+    [Authorize(Roles = "Admin,Teacher")]
     public async Task<IActionResult> DeleteResource(Guid id, CancellationToken ct)
     {
         var r = await db.LearningResources.FindAsync([id], ct); if (r is null) return NotFound();
@@ -607,7 +712,7 @@ public class LearningController(ApplicationDbContext db, IWebHostEnvironment env
 
     public record CategoryInput(string Name, string Description, bool IsActive = true);
     [HttpGet("admin/categories")]
-    [Authorize(Roles = "Admin,Educator")]
+    [Authorize(Roles = "Admin,Teacher")]
     public async Task<IActionResult> Categories(CancellationToken ct) => Ok(await db.ResourceCategories.AsNoTracking().OrderBy(c => c.Name).ToListAsync(ct));
 
     [HttpPost("admin/categories")]
@@ -640,7 +745,7 @@ public class LearningController(ApplicationDbContext db, IWebHostEnvironment env
     }
 
     [HttpPost("admin/resources/upload")]
-    [Authorize(Roles = "Admin,Educator")]
+    [Authorize(Roles = "Admin,Teacher")]
     [RequestSizeLimit(25 * 1024 * 1024)]
     public async Task<IActionResult> UploadResource([FromForm] IFormFile file, CancellationToken ct)
     {
@@ -685,7 +790,7 @@ public class LearningController(ApplicationDbContext db, IWebHostEnvironment env
 
     public record ScheduleInput(string Title, string Type, DateTime StartsAtUtc, DateTime? EndsAtUtc, string? AccessNotes, string? UserId, Guid? CourseId);
     [HttpPost("admin/schedule")]
-    [Authorize(Roles = "Admin,Educator")]
+    [Authorize(Roles = "Admin,Teacher")]
     public async Task<IActionResult> CreateSchedule(ScheduleInput input, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(input.Title) || input.Title.Length > 180 || string.IsNullOrWhiteSpace(input.Type) || input.Type.Length > 40 || input.AccessNotes?.Length > 500 || input.StartsAtUtc < DateTime.UtcNow.AddYears(-1) || (input.EndsAtUtc is DateTime ends && ends <= input.StartsAtUtc)) return BadRequest();
@@ -731,32 +836,32 @@ public class LearningController(ApplicationDbContext db, IWebHostEnvironment env
         return NoContent();
     }
 
-    public record VolunteerAssignmentInput(string VolunteerUserId, string StudentUserId);
-    [HttpPost("admin/volunteer-students")]
+    public record TeacherAssignmentInput(string TeacherUserId, string StudentUserId);
+    [HttpPost("admin/teacher-students")]
     [Authorize(Roles = "Admin")]
-    public async Task<IActionResult> AssignVolunteerStudent(VolunteerAssignmentInput input, CancellationToken ct)
+    public async Task<IActionResult> AssignTeacherStudent(TeacherAssignmentInput input, CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(input.VolunteerUserId) || string.IsNullOrWhiteSpace(input.StudentUserId) || input.VolunteerUserId == input.StudentUserId)
-            return BadRequest(new { message = "Choose a volunteer and a different student account." });
+        if (string.IsNullOrWhiteSpace(input.TeacherUserId) || string.IsNullOrWhiteSpace(input.StudentUserId) || input.TeacherUserId == input.StudentUserId)
+            return BadRequest(new { message = "Choose a teacher and a different student account." });
         var validAccounts = await db.Users.CountAsync(user => user.IsActive &&
-            ((user.Id == input.VolunteerUserId && user.Role == Sadachar.Core.Enums.UserRole.Volunteer) ||
+            ((user.Id == input.TeacherUserId && user.Role == Sadachar.Core.Enums.UserRole.Teacher) ||
              (user.Id == input.StudentUserId && user.Role == Sadachar.Core.Enums.UserRole.Student)), ct);
-        if (validAccounts != 2) return BadRequest(new { message = "The selected accounts must be active volunteer and student accounts." });
-        if (await db.VolunteerStudentAssignments.AnyAsync(assignment => assignment.VolunteerUserId == input.VolunteerUserId && assignment.StudentUserId == input.StudentUserId, ct))
-            return Conflict(new { message = "That volunteer is already assigned to the student." });
-        var assignment = new VolunteerStudentAssignment { VolunteerUserId = input.VolunteerUserId, StudentUserId = input.StudentUserId };
-        db.VolunteerStudentAssignments.Add(assignment);
+        if (validAccounts != 2) return BadRequest(new { message = "The selected accounts must be active teacher and student accounts." });
+        if (await db.TeacherStudentAssignments.AnyAsync(assignment => assignment.VolunteerUserId == input.TeacherUserId && assignment.StudentUserId == input.StudentUserId, ct))
+            return Conflict(new { message = "That teacher is already assigned to the student." });
+        var assignment = new VolunteerStudentAssignment { VolunteerUserId = input.TeacherUserId, StudentUserId = input.StudentUserId };
+        db.TeacherStudentAssignments.Add(assignment);
         await db.SaveChangesAsync(ct);
-        return Created($"/api/learning/admin/volunteer-students/{assignment.Id}", new { assignment.Id, assignment.VolunteerUserId, assignment.StudentUserId, assignment.AssignedAtUtc });
+        return Created($"/api/learning/admin/teacher-students/{assignment.Id}", new { assignment.Id, assignment.VolunteerUserId, assignment.StudentUserId, assignment.AssignedAtUtc });
     }
 
-    [HttpDelete("admin/volunteer-students/{id:guid}")]
+    [HttpDelete("admin/teacher-students/{id:guid}")]
     [Authorize(Roles = "Admin")]
-    public async Task<IActionResult> UnassignVolunteerStudent(Guid id, CancellationToken ct)
+    public async Task<IActionResult> UnassignTeacherStudent(Guid id, CancellationToken ct)
     {
-        var assignment = await db.VolunteerStudentAssignments.FindAsync([id], ct);
+        var assignment = await db.TeacherStudentAssignments.FindAsync([id], ct);
         if (assignment is null) return NotFound();
-        db.VolunteerStudentAssignments.Remove(assignment);
+        db.TeacherStudentAssignments.Remove(assignment);
         await db.SaveChangesAsync(ct);
         return NoContent();
     }
@@ -767,11 +872,11 @@ public class LearningController(ApplicationDbContext db, IWebHostEnvironment env
         Users = await db.Users.CountAsync(ct), Students = await db.Users.CountAsync(u => u.Role == Sadachar.Core.Enums.UserRole.Student, ct),
         Courses = await db.Courses.CountAsync(ct), PublishedResources = await db.LearningResources.CountAsync(r => r.IsPublished, ct),
         Enrollments = await db.Enrollments.CountAsync(ct), PendingAssignments = await db.Assignments.CountAsync(a => a.IsPublished && a.DueAtUtc >= DateTime.UtcNow, ct),
-        OpenTickets = await db.GrievanceTickets.CountAsync(t => t.Status == Sadachar.Core.Enums.TicketStatus.Open || t.Status == Sadachar.Core.Enums.TicketStatus.InProgress, ct)
+        OpenTickets = await db.GrievanceTickets.CountAsync(t => t.Status != Sadachar.Core.Enums.TicketStatus.Resolved && t.Status != Sadachar.Core.Enums.TicketStatus.Rejected, ct)
     });
 
     [HttpGet("admin/analytics")]
-    [Authorize(Roles = "Admin,Educator")]
+    [Authorize(Roles = "Admin,Teacher")]
     public async Task<IActionResult> AdminAnalytics(CancellationToken ct)
     {
         var enrollments = await db.Courses.Select(c => new { c.Id, c.Title, Total = db.Enrollments.Count(e => e.CourseId == c.Id) }).ToListAsync(ct);
@@ -791,7 +896,7 @@ public class LearningController(ApplicationDbContext db, IWebHostEnvironment env
     }
 
     [HttpPost("admin/upload")]
-    [Authorize(Roles = "Admin,Educator")]
+    [Authorize(Roles = "Admin,Teacher")]
     [RequestSizeLimit(25_000_000)]
     public async Task<IActionResult> Upload(IFormFile file, CancellationToken ct)
     {

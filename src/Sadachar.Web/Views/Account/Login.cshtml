@@ -83,6 +83,7 @@
                 </div>
                 <form asp-action="Login" method="post" id="auth-form" novalidate>
                     <input asp-for="ReturnUrl" type="hidden" />
+                    @if (TempData["AuthMessage"] is string authMessage) { <p class="validation-summary" role="status">@authMessage</p> }
                     <div asp-validation-summary="ModelOnly" class="validation-summary" role="alert" tabindex="-1"></div>
                     <div class="field-group">
                         <label asp-for="Email" class="field-label"></label>

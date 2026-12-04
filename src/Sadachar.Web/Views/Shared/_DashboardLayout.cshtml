@@ -1,7 +1,13 @@
+@using System.Security.Claims
+@using Microsoft.EntityFrameworkCore
+@using Sadachar.Infrastructure.Data
+@inject ApplicationDbContext NotificationDb
 @{
     var role = ViewData["DashboardRole"] as string ?? string.Empty;
     var fullName = ViewData["DashboardName"] as string ?? "Sadachar member";
     var initialTheme = ViewData["DashboardTheme"] as string ?? "light";
+    var currentUserId = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? string.Empty;
+    var unreadNotifications = string.IsNullOrEmpty(currentUserId) ? 0 : await NotificationDb.Notifications.CountAsync(n => n.UserId == currentUserId && n.ReadAtUtc == null);
     var navigation = role switch
     {
         "Student" => new[]
@@ -13,9 +19,10 @@
             (Label: "Study Resources", Href: "/#screen-resources", Icon: "folder-open", Match: ""),
             (Label: "My Progress", Href: "/Dashboard#progress", Icon: "chart-no-axes-column-increasing", Match: ""),
             (Label: "Certificates", Href: "/Dashboard#certificates", Icon: "award", Match: "certificate"),
+            (Label: "Notifications", Href: "/Notifications", Icon: "bell", Match: "notification"),
             (Label: "Grievance / Support", Href: "/#screen-support", Icon: "life-buoy", Match: ""),
             (Label: "Accessibility Settings", Href: "/#screen-accessibility-settings", Icon: "accessibility", Match: ""),
-            (Label: "Profile Settings", Href: "/#screen-profile", Icon: "user-round", Match: "")
+            (Label: "Profile Settings", Href: "/Account/Profile", Icon: "user-round", Match: "profile")
         },
         "Parent" => new[]
         {
@@ -26,7 +33,21 @@
             (Label: "Course Reports", Href: "/Dashboard#reports", Icon: "chart-pie", Match: ""),
             (Label: "Recent Activities", Href: "/Dashboard#activities", Icon: "calendar-days", Match: ""),
             (Label: "Notifications", Href: "/Dashboard#notifications", Icon: "bell", Match: ""),
-            (Label: "Support", Href: "/#screen-support", Icon: "life-buoy", Match: "")
+            (Label: "Support", Href: "/#screen-support", Icon: "life-buoy", Match: ""),
+            (Label: "Accessibility Settings", Href: "/#screen-accessibility-settings", Icon: "accessibility", Match: ""),
+            (Label: "Profile Settings", Href: "/Account/Profile", Icon: "user-round", Match: "profile")
+        },
+        "Admin" => new[]
+        {
+            (Label: "Home", Href: "/", Icon: "home", Match: ""),
+            (Label: "Dashboard", Href: "/Dashboard", Icon: "layout-dashboard", Match: ""),
+            (Label: "User Management", Href: "/Dashboard#users", Icon: "users", Match: ""),
+            (Label: "Course Management", Href: "/Dashboard#courses", Icon: "book-open", Match: ""),
+            (Label: "Teacher Assignments", Href: "/Dashboard#assignments", Icon: "users", Match: ""),
+            (Label: "Resource Management", Href: "/Dashboard#resources", Icon: "folder-open", Match: ""),
+            (Label: "Reports and Analytics", Href: "/Dashboard#reports", Icon: "chart-pie", Match: ""),
+            (Label: "Notifications", Href: "/Notifications", Icon: "bell", Match: "notification"),
+            (Label: "Profile Settings", Href: "/Account/Profile", Icon: "user-round", Match: "profile")
         },
         _ => new[]
         {
@@ -38,7 +59,8 @@
             (Label: "Learning Resources", Href: "/#screen-resources", Icon: "folder-open", Match: ""),
             (Label: "Reports", Href: "/Dashboard#reports", Icon: "chart-pie", Match: ""),
             (Label: "Notifications", Href: "/Dashboard#notifications", Icon: "bell", Match: ""),
-            (Label: "Profile Settings", Href: "/#screen-profile", Icon: "user-round", Match: "")
+            (Label: "Accessibility Settings", Href: "/#screen-accessibility-settings", Icon: "accessibility", Match: ""),
+            (Label: "Profile Settings", Href: "/Account/Profile", Icon: "user-round", Match: "profile")
         }
     };
 }
@@ -50,7 +72,7 @@
     <meta name="theme-color" content="#17172f" />
     <script src="/js/theme.js?v=theme-1"></script>
     <title>@ViewData["Title"] - Sadachar</title>
-    <link rel="stylesheet" href="/css/role-dashboard.css?v=theme-2" />
+    <link rel="stylesheet" href="/css/role-dashboard.css?v=certificates-1" />
     <link rel="stylesheet" href="/css/theme.css?v=theme-1" />
 </head>
 <body class="role-dashboard" data-role="@role">
@@ -118,17 +140,46 @@
                     </div>
                 </div>
                 <div class="dashboard-accessibility" role="group" aria-label="Display and reading controls">
+                    <form class="dashboard-header-search" action="/" method="get" role="search" aria-label="Search courses and resources">
+                        <label class="dashboard-visually-hidden" for="dashboard-header-search-input">Search courses and resources</label>
+                        <input id="dashboard-header-search-input" name="q" type="search" placeholder="Search courses or resources" autocomplete="off" />
+                        <button type="submit" aria-label="Search" title="Search">⌕</button>
+                    </form>
+                    <details class="dashboard-notification-menu">
+                        <summary aria-label="Notifications" title="Notifications"><svg class="dashboard-nav-icon" aria-hidden="true"><use href="#dashboard-icon-bell"></use></svg>@if (unreadNotifications > 0) { <span class="dashboard-notification-badge">@unreadNotifications</span> }</summary>
+                        <div class="dashboard-notification-popover"><strong>Notifications</strong><a href="/Notifications">View notification history</a><span>@unreadNotifications unread update@(unreadNotifications == 1 ? "" : "s")</span></div>
+                    </details>
                     <div class="dashboard-font-controls" role="group" aria-label="Text size">
-                        <button type="button" id="dashboard-font-decrease" aria-label="Decrease text size">A−</button>
-                        <button type="button" id="dashboard-font-increase" aria-label="Increase text size">A+</button>
+                        <button type="button" id="dashboard-font-decrease" aria-label="Decrease text size" title="Decrease text size">A−</button>
+                        <button type="button" id="dashboard-font-reset" aria-label="Reset text size" title="Default font size">A</button>
+                        <button type="button" id="dashboard-font-increase" aria-label="Increase text size" title="Increase text size">A+</button>
                     </div>
                     <button type="button" id="dashboard-theme-toggle" data-theme-toggle aria-label="Switch to dark mode" aria-pressed="false" title="Switch to dark mode">
                         <svg data-theme-icon="moon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20.2 15.5A8.5 8.5 0 0 1 8.5 3.8 8.5 8.5 0 1 0 20.2 15.5Z" /></svg>
                         <svg data-theme-icon="sun" viewBox="0 0 24 24" aria-hidden="true" focusable="false" hidden><circle cx="12" cy="12" r="4" /><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42" /></svg>
                         <span data-theme-toggle-label>Dark mode</span>
                     </button>
-                    <button type="button" id="dashboard-read-aloud">Read aloud</button>
-                    <button type="button" id="dashboard-stop-reading" disabled>Stop</button>
+                    <button type="button" id="dashboard-read-aloud" data-reader-action="read-page" aria-label="Read dashboard content aloud">Read aloud</button>
+                    <details class="dashboard-reader-settings">
+                        <summary>Reader controls</summary>
+                        <div class="dashboard-reader-panel" role="group" aria-label="Read aloud controls">
+                            <div class="dashboard-reader-buttons">
+                                <button type="button" data-reader-action="read-selection">Read selected text</button>
+                                <button type="button" data-reader-action="pause">Pause</button>
+                                <button type="button" data-reader-action="resume">Resume</button>
+                                <button type="button" data-reader-action="stop" disabled>Stop</button>
+                            </div>
+                            <label for="dashboard-reader-speed">Reading speed</label>
+                            <input id="dashboard-reader-speed" type="range" min="0.5" max="2" step="0.25" value="1" aria-label="Reading speed">
+                            <label for="dashboard-voice-select">English or Hindi voice</label>
+                            <select id="dashboard-voice-select" aria-label="Choose an English or Hindi reading voice"><option value="">Automatic</option></select>
+                            <p class="dashboard-reader-status" data-reader-status role="status" aria-live="polite"></p>
+                        </div>
+                    </details>
+                    <details class="dashboard-account-menu">
+                        <summary aria-label="Open profile menu" title="Profile menu"><span class="dashboard-account-avatar">@string.Join("", fullName.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(2).Select(part => part[..1].ToUpperInvariant()))</span></summary>
+                        <div class="dashboard-account-popover"><strong>@fullName</strong><a href="/Account/Profile">Profile</a><form asp-controller="Account" asp-action="Logout" method="post"><button type="submit">Log out</button></form></div>
+                    </details>
                 </div>
             </header>
 
@@ -142,6 +193,7 @@
             </footer>
         </div>
     </div>
-    <script src="/js/role-dashboard.js?v=theme-2"></script>
+    <script src="/js/reader.js?v=reader-1"></script>
+    <script src="/js/role-dashboard.js?v=profile-1"></script>
 </body>
 </html>

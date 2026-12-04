@@ -15,8 +15,11 @@
     <p>has completed all recorded lessons in</p>
     <p class="dashboard-certificate-course">@Model.CourseTitle</p>
     <p class="dashboard-muted">Completion recorded on @Model.CompletedAtUtc.ToLocalTime().ToString("D")</p>
+    <p class="dashboard-certificate-id">Certificate ID: <strong>@Model.VerificationId</strong></p>
     <div class="dashboard-certificate-actions">
-        <button type="button" class="dashboard-primary-button" onclick="window.print()">Print certificate</button>
+        <a class="dashboard-primary-button" href="/Dashboard/Certificate/@Model.VerificationId/download">Download as PDF</a>
+        <button type="button" class="dashboard-secondary-button" onclick="window.print()">Print certificate</button>
+        <a class="dashboard-secondary-button" href="/Certificates/Verify/@Model.VerificationId">Verify certificate</a>
         <a class="dashboard-secondary-button" href="/Dashboard#certificates">Back to dashboard</a>
     </div>
 </section>

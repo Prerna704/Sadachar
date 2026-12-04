@@ -1,0 +1,8 @@
+@model Sadachar.Web.ViewModels.VolunteerDashboardViewModel
+@{
+    Layout = "/Views/Shared/_DashboardLayout.cshtml";
+    ViewData["Title"] = "Teacher dashboard";
+    ViewData["DashboardRole"] = "Teacher";
+    ViewData["DashboardName"] = Model.FullName;
+}
+@await Html.PartialAsync("Volunteer", Model)

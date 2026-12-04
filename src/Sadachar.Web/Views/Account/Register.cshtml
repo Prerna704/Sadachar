@@ -101,16 +101,16 @@
                             <span asp-validation-for="ConfirmPassword" class="field-error" id="ConfirmPassword-error"></span>
                         </div>
                     </div>
-                    <fieldset class="role-fieldset">
+                    <fieldset class="role-fieldset" aria-describedby="Role-error">
                         <legend class="field-label">I’m joining as</legend>
                         <div class="role-options">
                             <label class="role-option"><input asp-for="Role" type="radio" value="Student" /><span class="role-option-card"><span class="role-icon" aria-hidden="true">✎</span><span><strong>Student</strong><small>Ready to learn</small></span></span></label>
                             <label class="role-option"><input asp-for="Role" type="radio" value="Parent" /><span class="role-option-card"><span class="role-icon" aria-hidden="true">♡</span><span><strong>Parent</strong><small>Here to support</small></span></span></label>
-                            <label class="role-option"><input asp-for="Role" type="radio" value="Volunteer" /><span class="role-option-card"><span class="role-icon" aria-hidden="true">✧</span><span><strong>Volunteer</strong><small>Here to help</small></span></span></label>
+                            <label class="role-option"><input asp-for="Role" type="radio" value="Teacher" /><span class="role-option-card"><span class="role-icon" aria-hidden="true">✧</span><span><strong>Teacher</strong><small>Guide learners</small></span></span></label>
                         </div>
-                        <span asp-validation-for="Role" class="field-error"></span>
+                        <span asp-validation-for="Role" class="field-error" id="Role-error" aria-live="polite"></span>
                     </fieldset>
-                    <div class="terms-row"><label class="check-label"><input asp-for="AcceptTerms" /><span class="custom-check" aria-hidden="true"></span><span>I agree to the <a href="#terms-note" class="text-link">Terms and Conditions</a></span></label><span asp-validation-for="AcceptTerms" class="field-error"></span></div>
+                    <div class="terms-row"><label class="check-label"><input asp-for="AcceptTerms" aria-describedby="AcceptTerms-error" /><span class="custom-check" aria-hidden="true"></span><span>I agree to the <a href="#terms-note" class="text-link">Terms and Conditions</a></span></label><span asp-validation-for="AcceptTerms" class="field-error" id="AcceptTerms-error" aria-live="polite"></span></div>
                     <button class="submit-button" type="submit"><span>Create account</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button>
                     <p id="terms-note" class="terms-note">By creating an account, you agree to use Sadachar respectfully and help keep this learning community welcoming.</p>
                 </form>

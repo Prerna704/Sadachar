@@ -1,0 +1,38 @@
+@model Sadachar.Web.ViewModels.CertificateVerificationViewModel
+@{
+    Layout = null;
+    ViewData["Title"] = "Certificate verification";
+}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>@ViewData["Title"] - Sadaachar</title>
+    <link rel="stylesheet" href="/css/role-dashboard.css" />
+</head>
+<body class="role-dashboard" data-theme="light">
+    <main class="dashboard-content">
+        <section class="dashboard-certificate" aria-labelledby="verification-heading">
+            <span class="dashboard-certificate-mark" aria-hidden="true">S</span>
+            <p class="dashboard-eyebrow">SADAACHAR · EDUCATION WITHOUT BARRIERS</p>
+            @if (Model.IsValid)
+            {
+                <h1 id="verification-heading">Certificate verified</h1>
+                <p>This certificate is valid.</p>
+                <p class="dashboard-certificate-name">@Model.StudentName</p>
+                <p>completed</p>
+                <p class="dashboard-certificate-course">@Model.CourseTitle</p>
+                <p class="dashboard-muted">on @Model.CompletedAtUtc?.ToLocalTime().ToString("D")</p>
+                <p class="dashboard-certificate-id">Certificate ID: <strong>@Model.VerificationId</strong></p>
+            }
+            else
+            {
+                <h1 id="verification-heading">Certificate not verified</h1>
+                <p>We could not find a certificate matching this ID.</p>
+            }
+            <a class="dashboard-secondary-button" href="/">Return to Sadaachar</a>
+        </section>
+    </main>
+</body>
+</html>

@@ -94,11 +94,11 @@ Once running:
 - **ASP.NET Core MVC / Razor example**: Open `https://localhost:7053/Home/Index` or `http://localhost:5024/Home/Index`.
 - **Sign in / student registration**: Open `http://localhost:5024/Account/Login` or `/Account/Register`.
 
-The existing API controllers remain available under `/api`. SQL Server LocalDB is configured by default for persistent local development. Set `UseInMemoryDatabase` to `true` only when you want temporary demo data.
+The existing API controllers remain available under `/api`. SQL Server LocalDB is configured by default for persistent local development. Accounts, courses, lessons, enrollments, study resources, progress, and certificates are stored in the `SadacharDb` database. Set `UseInMemoryDatabase` to `true` only for temporary demo data; those records are discarded when the app stops.
 
 ### Local SQL Server database and accounts
 
-The Development configuration uses SQL Server LocalDB with Windows authentication and the database name `SadacharDb`. `Trusted_Connection=True` connects as the Windows user running the app; no separate SQL password is stored. Start/inspect LocalDB with `sqllocaldb info MSSQLLocalDB`; the connection string is in `appsettings.json`. On first run, EF Core applies the checked-in migrations and creates the database and Identity tables.
+The Development configuration uses SQL Server LocalDB with Windows authentication and the database name `SadacharDb`. `Trusted_Connection=True` connects as the Windows user running the app; no separate SQL password is stored. Start/inspect LocalDB with `sqllocaldb info MSSQLLocalDB`; the connection string is in `appsettings.json`. On first run, EF Core applies the checked-in migrations and creates the database and Identity tables. The current course catalog and study resources are retained in the database; new courses and materials published through the site are persisted there as well.
 
 To confirm which Windows account SQL Server is using and that the Sadachar database exists:
 
@@ -115,7 +115,7 @@ dotnet ef database update --project src/Sadachar.Infrastructure/Sadachar.Infrast
 dotnet run --project src/Sadachar.Web/Sadachar.Web.csproj
 ```
 
-Sign in at `/Account/Login`; create a student account at `/Account/Register`. Passwords are hashed by ASP.NET Core Identity and are never stored as plain text. New self-registered accounts have student access only; an administrator must provision educator accounts. The LMS starts without seeded student accounts or sample course content.
+Sign in at `/Account/Login`; create a student account at `/Account/Register`. Passwords are hashed by ASP.NET Core Identity and are never stored as plain text. New self-registered accounts have student access only; an administrator must provision educator accounts. The LMS does not create sample courses or student accounts automatically. The built-in study-resource catalog is seeded into the database on startup.
 
 The login cookie protects the account profile and APIs. Students can create and view only their own grievances; educator, administrator, and auditor access is checked from the account role stored in `AspNetUsers`.
 

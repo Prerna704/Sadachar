@@ -6,7 +6,7 @@ using Sadachar.Web.DTOs;
 
 namespace Sadachar.Web.Controllers;
 
-[Authorize(Roles = "Educator,Admin,Auditor")]
+[Authorize(Roles = "Teacher,Admin,Admin")]
 [ApiController]
 [Route("api/[controller]")]
 public class ComplianceController : ControllerBase

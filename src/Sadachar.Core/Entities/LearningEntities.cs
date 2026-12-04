@@ -20,6 +20,7 @@ public class Lesson
     public Guid CourseId { get; set; }
     [MaxLength(160)] public string Title { get; set; } = string.Empty;
     [MaxLength(20000)] public string Content { get; set; } = string.Empty;
+    [MaxLength(4000)] public string LearningObjectives { get; set; } = string.Empty;
     public int Order { get; set; }
     public int DurationMinutes { get; set; }
     [MaxLength(1000)] public string? VideoUrl { get; set; }
@@ -137,6 +138,13 @@ public class AccessibilityPreference
     public bool ReduceMotion { get; set; }
     public bool UnderlineLinks { get; set; }
     public bool ReadAloud { get; set; } = true;
+    public bool LargeTargets { get; set; }
+    public bool VisualAlerts { get; set; }
+    public bool SimpleLanguage { get; set; }
+    public bool VoiceControl { get; set; }
+    public bool EmailNotifications { get; set; } = true;
+    public bool LearningReminders { get; set; } = true;
+    public bool GrievanceUpdates { get; set; } = true;
 }
 
 public class Announcement
@@ -204,4 +212,16 @@ public class QuizAttempt
     public Guid QuizId { get; set; }
     public int Score { get; set; }
     public DateTime AttemptedAtUtc { get; set; } = DateTime.UtcNow;
+}
+
+public class CourseCertificate
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    [MaxLength(32)] public string VerificationId { get; set; } = string.Empty;
+    [MaxLength(450)] public string UserId { get; set; } = string.Empty;
+    public Guid CourseId { get; set; }
+    [MaxLength(200)] public string StudentName { get; set; } = string.Empty;
+    [MaxLength(160)] public string CourseTitle { get; set; } = string.Empty;
+    public DateTime CompletedAtUtc { get; set; }
+    public DateTime IssuedAtUtc { get; set; } = DateTime.UtcNow;
 }

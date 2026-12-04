@@ -26,6 +26,8 @@ public class GrievanceRepository : IGrievanceRepository
     {
         return await _context.GrievanceTickets
             .Include(t => t.Student)
+            .Include(t => t.Attachments)
+            .Include(t => t.Updates).ThenInclude(update => update.Actor)
             .FirstOrDefaultAsync(t => t.TicketId == ticketId, cancellationToken);
     }
 
@@ -33,21 +35,45 @@ public class GrievanceRepository : IGrievanceRepository
     {
         return await _context.GrievanceTickets
             .Include(t => t.Student)
+            .Include(t => t.Attachments)
+            .Include(t => t.Updates).ThenInclude(update => update.Actor)
             .OrderByDescending(t => t.CreatedAt)
             .ToListAsync(cancellationToken);
+    }
+
+    public async Task<IEnumerable<GrievanceTicket>> GetTicketsForStudentAsync(string studentId, CancellationToken cancellationToken = default)
+    {
+        return await _context.GrievanceTickets.AsNoTracking()
+            .Where(ticket => ticket.StudentId == studentId)
+            .Include(ticket => ticket.Attachments)
+            .Include(ticket => ticket.Updates).ThenInclude(update => update.Actor)
+            .OrderByDescending(ticket => ticket.CreatedAt)
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task MarkUpdatesSeenAsync(Guid ticketId, string studentId, DateTime viewedAtUtc, CancellationToken cancellationToken = default)
+    {
+        var updates = await _context.GrievanceUpdates
+            .Where(update => update.TicketId == ticketId
+                && update.Ticket.StudentId == studentId
+                && update.StudentViewedAtUtc == null)
+            .ToListAsync(cancellationToken);
+        foreach (var update in updates) update.StudentViewedAtUtc = viewedAtUtc;
+        if (updates.Count > 0) await _context.SaveChangesAsync(cancellationToken);
     }
 
     public async Task<IEnumerable<GrievanceTicket>> GetOverdueTicketsAsync(DateTime checkTimeUtc, CancellationToken cancellationToken = default)
     {
         return await _context.GrievanceTickets
-            .Where(t => (t.Status == TicketStatus.Open || t.Status == TicketStatus.InProgress)
-                     && t.SLAExpiryDateTime < checkTimeUtc)
+            .Where(t => (t.Status == TicketStatus.Open || t.Status == TicketStatus.InProgress || t.Status == TicketStatus.UnderReview)
+                     && t.CreatedAt <= checkTimeUtc.AddHours(-72))
             .ToListAsync(cancellationToken);
     }
 
     public async Task UpdateTicketAsync(GrievanceTicket ticket, CancellationToken cancellationToken = default)
     {
-        _context.GrievanceTickets.Update(ticket);
+        if (_context.Entry(ticket).State == EntityState.Detached)
+            _context.GrievanceTickets.Update(ticket);
         await _context.SaveChangesAsync(cancellationToken);
     }
 
@@ -61,9 +87,18 @@ public class GrievanceRepository : IGrievanceRepository
         {
             ticket.Status = TicketStatus.Escalated;
             ticket.EscalatedAt = escalationTimestampUtc;
+            ticket.Updates.Add(new GrievanceUpdate
+            {
+                TicketId = ticket.TicketId,
+                Status = ticket.Status,
+                Message = "The 72-hour SLA passed before resolution. The ticket has been escalated for review.",
+                CreatedAtUtc = escalationTimestampUtc
+            });
         }
 
-        return await _context.SaveChangesAsync(cancellationToken);
+        if (ticketsToUpdate.Count == 0) return 0;
+        await _context.SaveChangesAsync(cancellationToken);
+        return ticketsToUpdate.Count;
     }
 }
 

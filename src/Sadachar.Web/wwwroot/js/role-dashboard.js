@@ -8,7 +8,10 @@ document.addEventListener('DOMContentLoaded', () => {
         lineSpacing: 1.6,
         reduceMotion: false,
         underlineLinks: false,
-        readAloud: true
+        readAloud: true,
+        emailNotifications: true,
+        learningReminders: true,
+        grievanceUpdates: true
     };
     let preferences = { ...defaults };
     let requestToken = null;
@@ -18,7 +21,8 @@ document.addEventListener('DOMContentLoaded', () => {
         preferences.theme = window.SadacharTheme?.normalize(preferences.theme) || 'light';
         body.dataset.theme = preferences.theme;
         window.SadacharTheme?.setTheme(preferences.theme);
-        body.style.setProperty('--dashboard-font-scale', `${preferences.fontSize}%`);
+        document.documentElement.style.fontSize = `${preferences.fontSize}%`;
+        body.style.setProperty('--dashboard-font-scale', '100%');
         body.style.setProperty('--dashboard-line-spacing', String(preferences.lineSpacing));
         body.style.fontFamily = preferences.fontFamily === 'mono'
             ? 'ui-monospace, SFMono-Regular, Consolas, monospace'
@@ -27,6 +31,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 : '';
         body.classList.toggle('dashboard-underline-links', preferences.underlineLinks);
         body.classList.toggle('dashboard-reduce-motion', preferences.reduceMotion);
+        window.SadacharReader?.setEnabled(preferences.readAloud !== false);
+        const sizeLabel = document.getElementById('dashboard-text-size-label');
+        if (sizeLabel) sizeLabel.textContent = `${preferences.fontSize}% text size`;
     }
 
     async function savePreferences() {
@@ -37,6 +44,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 requestToken = (await tokenResponse.json()).requestToken;
             }
 
+            if (feedback) feedback.textContent = 'Saving your accessibility settings…';
             const response = await fetch('/api/learning/preferences', {
                 method: 'PUT',
                 credentials: 'same-origin',
@@ -47,7 +55,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 body: JSON.stringify({ userId: '', ...preferences })
             });
             if (!response.ok) throw new Error(`Preference save failed (${response.status}).`);
-            if (feedback) feedback.textContent = 'Accessibility settings saved.';
+            if (feedback) feedback.textContent = 'Accessibility settings saved to your account.';
         } catch (error) {
             console.error('Dashboard accessibility settings could not be saved.', error);
             if (feedback) feedback.textContent = 'Settings could not be saved. Please try again.';
@@ -66,10 +74,8 @@ document.addEventListener('DOMContentLoaded', () => {
         })
         .then(value => {
             const savedTheme = window.SadacharTheme?.normalize(value.theme) || 'light';
-            const localTheme = window.SadacharTheme?.getStoredTheme();
-            preferences = { ...defaults, ...value, theme: localTheme || savedTheme };
+            preferences = { ...defaults, ...value, theme: savedTheme };
             applyPreferences();
-            if (localTheme && localTheme !== savedTheme) scheduleSave();
         })
         .catch(error => {
             console.error('Dashboard accessibility settings could not be loaded.', error);
@@ -78,12 +84,21 @@ document.addEventListener('DOMContentLoaded', () => {
         });
 
     document.getElementById('dashboard-font-decrease')?.addEventListener('click', () => {
-        preferences.fontSize = Math.max(80, preferences.fontSize - 10);
+        const sizes = [90, 100, 125, 200];
+        const index = sizes.findIndex(size => size >= preferences.fontSize);
+        preferences.fontSize = sizes[Math.max(0, (index < 0 ? sizes.length - 1 : index) - 1)];
         applyPreferences();
         scheduleSave();
     });
     document.getElementById('dashboard-font-increase')?.addEventListener('click', () => {
-        preferences.fontSize = Math.min(150, preferences.fontSize + 10);
+        const sizes = [90, 100, 125, 200];
+        const index = sizes.findIndex(size => size >= preferences.fontSize);
+        preferences.fontSize = sizes[Math.min(sizes.length - 1, (index < 0 ? sizes.length - 1 : index) + 1)];
+        applyPreferences();
+        scheduleSave();
+    });
+    document.getElementById('dashboard-font-reset')?.addEventListener('click', () => {
+        preferences.fontSize = 100;
         applyPreferences();
         scheduleSave();
     });
@@ -93,34 +108,8 @@ document.addEventListener('DOMContentLoaded', () => {
         scheduleSave();
     });
 
-    document.getElementById('dashboard-read-aloud')?.addEventListener('click', () => {
-        if (!('speechSynthesis' in window) || !('SpeechSynthesisUtterance' in window)) {
-            if (feedback) feedback.textContent = 'Read aloud is not supported by this browser.';
-            return;
-        }
-        window.speechSynthesis.cancel();
-        const text = document.getElementById('dashboard-main')?.innerText.trim();
-        if (!text) {
-            if (feedback) feedback.textContent = 'There is no dashboard content to read.';
-            return;
-        }
-        const utterance = new SpeechSynthesisUtterance(text);
-        utterance.lang = document.documentElement.lang || 'en';
-        utterance.onend = () => {
-            const stop = document.getElementById('dashboard-stop-reading');
-            if (stop) stop.disabled = true;
-        };
-        window.speechSynthesis.speak(utterance);
-        const stop = document.getElementById('dashboard-stop-reading');
-        if (stop) stop.disabled = false;
-        if (feedback) feedback.textContent = 'Reading dashboard content aloud.';
-    });
-
-    document.getElementById('dashboard-stop-reading')?.addEventListener('click', () => {
-        window.speechSynthesis?.cancel();
-        const stop = document.getElementById('dashboard-stop-reading');
-        if (stop) stop.disabled = true;
-        if (feedback) feedback.textContent = 'Read aloud stopped.';
+    document.querySelectorAll('[data-profile-cancel]').forEach(button => {
+        button.addEventListener('click', () => window.location.replace('/Account/Profile'));
     });
 
     const shell = document.querySelector('.dashboard-shell');
@@ -221,11 +210,12 @@ document.addEventListener('DOMContentLoaded', () => {
         const currentUrl = new URL(window.location.href);
         const lessonPage = /^\/Dashboard\/Lesson\/[^/]+$/i.test(currentUrl.pathname);
         const certificatePage = /^\/Dashboard\/Certificate\/[^/]+$/i.test(currentUrl.pathname);
+        const profilePage = /^\/Account\/(?:Profile|UpdateProfile|ChangePassword|SavePreferences)$/i.test(currentUrl.pathname);
         const links = [...sidebar.querySelectorAll('.dashboard-nav-link[href]')];
         let activeLink = null;
 
-        if (lessonPage || certificatePage) {
-            const activeRoute = lessonPage ? 'lesson' : 'certificate';
+        if (lessonPage || certificatePage || profilePage) {
+            const activeRoute = profilePage ? 'profile' : lessonPage ? 'lesson' : 'certificate';
             activeLink = links.find(link => link.dataset.activeRoute === activeRoute);
         } else {
             activeLink = links.find(link => {

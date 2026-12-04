@@ -86,13 +86,23 @@ public sealed record DashboardStudentViewModel(
     string FullName,
     IReadOnlyList<CourseProgressViewModel> Courses);
 
+public sealed record CourseEngagementViewModel(
+    string StudentName,
+    string CourseTitle,
+    int ActivityCount,
+    int ProgressPercent,
+    DateTime? LastViewedAtUtc,
+    bool Completed);
+
 public sealed class StudentDashboardViewModel
 {
     public string FullName { get; init; } = string.Empty;
     public IReadOnlyList<CourseProgressViewModel> Courses { get; init; } = [];
+    public IReadOnlyList<CourseCertificateSummaryViewModel> EarnedCertificates { get; init; } = [];
     public int EnrolledCourseCount => Courses.Count;
     public int CompletedCourseCount => Courses.Count(course =>
         course.LessonCount > 0 && course.CompletedLessons == course.LessonCount);
+    public int EarnedCertificateCount => EarnedCertificates.Count;
     public int InProgressCourseCount => Courses.Count(course =>
         course.CompletedLessons > 0 && course.CompletedLessons < course.LessonCount);
     public int PendingAssignmentCount { get; init; }
@@ -128,7 +138,27 @@ public sealed class VolunteerDashboardViewModel
     public IReadOnlyList<AssessmentReportViewModel> Reports { get; init; } = [];
     public IReadOnlyList<DashboardActivityViewModel> RecentActivities { get; init; } = [];
     public IReadOnlyList<AnnouncementViewModel> Notifications { get; init; } = [];
+    public IReadOnlyList<CourseEngagementViewModel> CourseEngagement { get; init; } = [];
 }
+
+public sealed class AdminDashboardViewModel
+{
+    public int TotalStudents { get; init; }
+    public int TotalParents { get; init; }
+    public int TotalTeachers { get; init; }
+    public int TotalCourses { get; init; }
+    public int ActiveEnrollments { get; init; }
+    public int PendingGrievances { get; init; }
+    public int ResolvedGrievances { get; init; }
+    public int ResourceCount { get; init; }
+    public int AssignmentCount { get; init; }
+    public IReadOnlyList<AdminUserSummaryViewModel> RecentUsers { get; init; } = [];
+    public IReadOnlyList<CourseEngagementViewModel> StudentCourseDetails { get; init; } = [];
+    public IReadOnlyList<AdminTeacherSummaryViewModel> TeacherDetails { get; init; } = [];
+}
+
+public sealed record AdminUserSummaryViewModel(string FullName, string Email, string Role, DateTime CreatedAtUtc, bool IsActive);
+public sealed record AdminTeacherSummaryViewModel(string FullName, string Email, int AssignedStudentCount, bool IsActive);
 
 public sealed record LessonDetailsViewModel(
     string CourseTitle,
@@ -136,12 +166,39 @@ public sealed record LessonDetailsViewModel(
     Guid Id,
     string Title,
     string Content,
+    string LearningObjectives,
     int DurationMinutes,
     string? VideoUrl,
     string? TranscriptUrl,
-    bool IsCompleted);
+    bool IsCompleted,
+    int CourseProgress,
+    int CompletedLessons,
+    int TotalLessons,
+    Guid? PreviousLessonId,
+    Guid? NextLessonId,
+    IReadOnlyList<LessonOutlineItem> Lessons,
+    IReadOnlyList<LessonResourceItem> Resources,
+    IReadOnlyList<LessonQuizItem> Quizzes);
+
+public sealed record LessonOutlineItem(Guid Id, string Title, bool IsCompleted);
+public sealed record LessonResourceItem(string Title, string Description, string Type, string? FileUrl, string? FileName);
+public sealed record LessonQuizItem(Guid Id, string Title, string Topic);
 
 public sealed record CourseCertificateViewModel(
     string StudentName,
     string CourseTitle,
-    DateTime CompletedAtUtc);
+    DateTime CompletedAtUtc,
+    string VerificationId);
+
+public sealed record CourseCertificateSummaryViewModel(
+    Guid CourseId,
+    string CourseTitle,
+    DateTime CompletedAtUtc,
+    string VerificationId);
+
+public sealed record CertificateVerificationViewModel(
+    bool IsValid,
+    string VerificationId,
+    string? StudentName,
+    string? CourseTitle,
+    DateTime? CompletedAtUtc);

@@ -13,9 +13,6 @@
         .FirstOrDefault();
     var continueHref = nextLesson is null ? "/#screen-resources" : $"/Dashboard/Lesson/{nextLesson.Lesson.Id}";
     var continueLabel = nextLesson is null ? "Explore courses" : "Continue learning";
-    var completedCourses = Model.Courses
-        .Where(course => course.LessonCount > 0 && course.CompletedLessons == course.LessonCount)
-        .ToList();
     var weeklyMaximumSeconds = Model.WeeklyActivity.Count == 0
         ? 0
         : Model.WeeklyActivity.Max(day => day.ActivitySeconds);
@@ -181,7 +178,7 @@
                         </details>
                         @if (isCompleted)
                         {
-                            <a class="dashboard-certificate-link" href="/Dashboard/Certificate/@course.Id">View completion certificate <span aria-hidden="true">→</span></a>
+                            <a class="dashboard-certificate-link" href="#certificates">View certificate status <span aria-hidden="true">→</span></a>
                         }
                     }
                 </article>
@@ -322,21 +319,83 @@
     <section id="certificates" class="dashboard-card dashboard-section" aria-labelledby="certificates-heading">
         <div class="dashboard-section-heading">
             <div><span class="dashboard-eyebrow">RECOGNIZE YOUR ACHIEVEMENTS</span><h2 id="certificates-heading">Certificate overview</h2></div>
-            <span class="dashboard-status-pill">@Model.CompletedCourseCount available</span>
+            <span class="dashboard-status-pill">@Model.EarnedCertificateCount earned</span>
         </div>
-        @if (completedCourses.Count == 0)
+        @if (Model.Courses.Count == 0)
         {
-            <div class="dashboard-empty-state"><h3>Your first certificate is within reach</h3><p>Complete every recorded lesson in a course to access its completion certificate.</p><a class="dashboard-secondary-button" href="#courses">View enrolled courses</a></div>
+            <div class="dashboard-empty-state"><h3>Your first certificate is within reach</h3><p>Enroll in a course, then complete every recorded lesson to become eligible for its certificate.</p><a class="dashboard-secondary-button" href="/#screen-resources">Browse courses</a></div>
         }
         else
         {
             <ul class="dashboard-certificate-list">
-                @foreach (var course in completedCourses)
+                @foreach (var course in Model.Courses)
                 {
-                    <li><span class="dashboard-certificate-mark" aria-hidden="true"><svg><use href="#dashboard-icon-award"></use></svg></span><strong>@course.Title</strong><a href="/Dashboard/Certificate/@course.Id">View certificate <span aria-hidden="true">→</span></a></li>
+                    var certificate = Model.EarnedCertificates.FirstOrDefault(item => item.CourseId == course.Id);
+                    var isEligible = course.LessonCount > 0 && course.CompletedLessons == course.LessonCount;
+                    var status = certificate is not null ? "Certificate earned" : isEligible ? "Eligible" : course.LessonCount == 0 ? "No lessons" : course.CompletedLessons > 0 ? "In progress" : "Not started";
+                    var explanation = certificate is not null
+                        ? $"Earned on {certificate.CompletedAtUtc.ToLocalTime().ToString("D")}."
+                        : course.LessonCount == 0
+                            ? "Not available yet: this course has no lessons. Complete every recorded lesson to qualify."
+                            : isEligible
+                                ? $"All {course.LessonCount} lessons are complete. Generate your certificate when you are ready."
+                                : $"Certificate not yet available: complete {course.LessonCount - course.CompletedLessons} remaining lesson(s) to qualify.";
+                    <li class="dashboard-certificate-course-row">
+                        <span class="dashboard-certificate-mark" aria-hidden="true"><svg><use href="#dashboard-icon-award"></use></svg></span>
+                        <div class="dashboard-certificate-course-summary">
+                            <div class="dashboard-certificate-course-heading">
+                                <strong>@course.Title</strong>
+                                <span class="dashboard-status-pill @(certificate is not null ? "dashboard-status-complete" : string.Empty)">@status</span>
+                            </div>
+                            <p>@course.CompletedLessons of @course.LessonCount lessons completed · @course.ProgressPercent%</p>
+                            <div class="dashboard-progress" role="progressbar" aria-label="@course.Title completion" aria-valuemin="0" aria-valuemax="100" aria-valuenow="@course.ProgressPercent">
+                                <span style="width: @course.ProgressPercent%"></span>
+                            </div>
+                            <p class="dashboard-certificate-explanation">@explanation</p>
+                        </div>
+                        <div class="dashboard-certificate-course-actions">
+                            @if (certificate is not null)
+                            {
+                                <a class="dashboard-secondary-button" href="/Dashboard/Certificate/@certificate.VerificationId">Preview</a>
+                                <a class="dashboard-text-link" href="/Dashboard/Certificate/@certificate.VerificationId/download">Download PDF</a>
+                            }
+                            else if (isEligible)
+                            {
+                                <form asp-action="IssueCertificate" asp-route-courseId="@course.Id" method="post">
+                                    <button class="dashboard-primary-button" type="submit">Generate certificate</button>
+                                </form>
+                            }
+                        </div>
+                    </li>
                 }
             </ul>
         }
+        <div class="dashboard-earned-certificates">
+            <h3>Previously earned certificates</h3>
+            @if (Model.EarnedCertificates.Count == 0)
+            {
+                <p class="dashboard-muted">Your earned certificates will appear here.</p>
+            }
+            else
+            {
+                <ul class="dashboard-certificate-list">
+                    @foreach (var certificate in Model.EarnedCertificates)
+                    {
+                        <li>
+                            <span class="dashboard-certificate-mark" aria-hidden="true"><svg><use href="#dashboard-icon-award"></use></svg></span>
+                            <div class="dashboard-certificate-course-summary">
+                                <strong>@certificate.CourseTitle</strong>
+                                <p>Completed @certificate.CompletedAtUtc.ToLocalTime().ToString("D") · Certificate ID: @certificate.VerificationId</p>
+                            </div>
+                            <div class="dashboard-certificate-course-actions">
+                                <a class="dashboard-secondary-button" href="/Dashboard/Certificate/@certificate.VerificationId">Preview</a>
+                                <a class="dashboard-text-link" href="/Dashboard/Certificate/@certificate.VerificationId/download">Download PDF</a>
+                            </div>
+                        </li>
+                    }
+                </ul>
+            }
+        </div>
     </section>
 </div>
 
@@ -349,7 +408,7 @@
         <a class="dashboard-quick-action" href="/#screen-resources"><span aria-hidden="true"><svg><use href="#dashboard-icon-folder-open"></use></svg></span><strong>Browse courses and resources</strong><small>@Model.ResourceCount published study resources</small></a>
         <a class="dashboard-quick-action" href="#assignments"><span aria-hidden="true"><svg><use href="#dashboard-icon-calendar-days"></use></svg></span><strong>Review assignments</strong><small>@Model.PendingAssignmentCount pending</small></a>
         <a class="dashboard-quick-action" href="#quiz-scores"><span aria-hidden="true"><svg><use href="#dashboard-icon-chart-pie"></use></svg></span><strong>Review quiz scores</strong><small>@Model.RecentQuizScores.Count recent results</small></a>
-        <a class="dashboard-quick-action" href="#certificates"><span aria-hidden="true"><svg><use href="#dashboard-icon-award"></use></svg></span><strong>View certificates</strong><small>@Model.CompletedCourseCount available</small></a>
+        <a class="dashboard-quick-action" href="#certificates"><span aria-hidden="true"><svg><use href="#dashboard-icon-award"></use></svg></span><strong>View certificates</strong><small>@Model.EarnedCertificateCount earned</small></a>
         <a class="dashboard-quick-action" href="/#screen-support"><span aria-hidden="true"><svg><use href="#dashboard-icon-life-buoy"></use></svg></span><strong>Get support</strong><small>@Model.OpenSupportTicketCount open request(s)</small></a>
     </div>
 </section>

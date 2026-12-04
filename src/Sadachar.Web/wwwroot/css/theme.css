@@ -208,6 +208,37 @@ html[data-theme="dark"] .form-heading h2 {
     color: var(--app-text);
 }
 
+body.large-touch-targets :where(button, a[href], input, select, summary) {
+    min-height: 44px;
+}
+
+body.large-touch-targets :where(.dashboard-nav-link, .sidebar-nav-item a, .sidebar-nav-item button) {
+    min-height: 52px;
+}
+
+body.simple-language-mode {
+    line-height: 1.8;
+}
+
+body.simple-language-mode :where(.decorative-copy, .eyebrow, .dashboard-eyebrow) {
+    display: none;
+}
+
+.sadachar-visual-alert {
+    position: fixed;
+    z-index: 10050;
+    right: 1rem;
+    bottom: 1rem;
+    max-width: min(420px, calc(100vw - 2rem));
+    padding: 1rem 1.2rem;
+    border: 3px solid var(--app-accent);
+    border-radius: 10px;
+    color: var(--app-text);
+    background: var(--app-highlight);
+    box-shadow: 0 8px 28px rgb(0 0 0 / 25%);
+    font-weight: 800;
+}
+
 html[data-theme="dark"] .welcome-copy p,
 html[data-theme="dark"] .form-heading p,
 html[data-theme="dark"] .auth-switch,

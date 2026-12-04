@@ -2,16 +2,18 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using System.Security.Cryptography;
 using Sadachar.Core.Entities;
 using Sadachar.Core.Enums;
 using Sadachar.Infrastructure.Data;
+using Sadachar.Web.Services;
 using Sadachar.Web.ViewModels;
 
 namespace Sadachar.Web.Controllers;
 
 [Authorize]
 [Route("Dashboard")]
-public class DashboardController(ApplicationDbContext db) : Controller
+public class DashboardController(ApplicationDbContext db, NotificationService notifications) : Controller
 {
     private string UserId => User.FindFirstValue(ClaimTypes.NameIdentifier) ?? string.Empty;
 
@@ -24,8 +26,10 @@ public class DashboardController(ApplicationDbContext db) : Controller
             return View("Student", await BuildStudentDashboardAsync(UserId, ct));
         if (User.IsInRole(nameof(UserRole.Parent)))
             return View("Parent", await BuildParentDashboardAsync(UserId, ct));
-        if (User.IsInRole(nameof(UserRole.Volunteer)))
-            return View("Volunteer", await BuildVolunteerDashboardAsync(UserId, ct));
+        if (User.IsInRole(nameof(UserRole.Teacher)) || User.IsInRole(nameof(UserRole.Volunteer)))
+            return View("Teacher", await BuildVolunteerDashboardAsync(UserId, ct));
+        if (User.IsInRole(nameof(UserRole.Admin)))
+            return View("Admin", await BuildAdminDashboardAsync(ct));
 
         return Redirect("/");
     }
@@ -42,6 +46,7 @@ public class DashboardController(ApplicationDbContext db) : Controller
                 item.CourseId,
                 item.Title,
                 item.Content,
+                item.LearningObjectives,
                 item.DurationMinutes,
                 item.VideoUrl,
                 item.TranscriptUrl,
@@ -55,6 +60,18 @@ public class DashboardController(ApplicationDbContext db) : Controller
 
         var isCompleted = await db.LearningActivities.AnyAsync(activity =>
             activity.UserId == UserId && activity.LessonId == lessonId && activity.IsCompleted, ct);
+        var lessons = await db.Lessons.AsNoTracking().Where(item => item.CourseId == lesson.CourseId)
+            .OrderBy(item => item.Order).Select(item => new LessonOutlineItem(item.Id, item.Title,
+                db.LearningActivities.Any(activity => activity.UserId == UserId && activity.LessonId == item.Id && activity.IsCompleted)))
+            .ToListAsync(ct);
+        var selectedIndex = lessons.FindIndex(item => item.Id == lessonId);
+        var completedLessons = lessons.Count(item => item.IsCompleted);
+        var resourceRows = await db.LearningResources.AsNoTracking().Where(item => item.IsPublished && item.CourseId == lesson.CourseId)
+            .OrderBy(item => item.Title).Select(item => new { item.Title, item.Description, item.Type, item.FileUrl, item.FileName }).ToListAsync(ct);
+        var resources = resourceRows.Select(item => new LessonResourceItem(item.Title, item.Description, item.Type,
+            SafeContentUrl(item.FileUrl) ? item.FileUrl : null, item.FileName)).ToList();
+        var quizzes = await db.Quizzes.AsNoTracking().Where(item => item.CourseId == lesson.CourseId && item.IsPublished)
+            .OrderBy(item => item.Title).Select(item => new LessonQuizItem(item.Id, item.Title, item.Topic)).ToListAsync(ct);
         ViewData["DashboardName"] = await GetFullNameAsync(UserId, ct);
         await SetDashboardThemeAsync(ct);
 
@@ -64,10 +81,19 @@ public class DashboardController(ApplicationDbContext db) : Controller
             lesson.Id,
             lesson.Title,
             lesson.Content,
+            lesson.LearningObjectives,
             lesson.DurationMinutes,
             SafeContentUrl(lesson.VideoUrl) ? lesson.VideoUrl : null,
             SafeContentUrl(lesson.TranscriptUrl) ? lesson.TranscriptUrl : null,
-            isCompleted));
+            isCompleted,
+            lessons.Count == 0 ? 0 : (int)Math.Round(100d * completedLessons / lessons.Count),
+            completedLessons,
+            lessons.Count,
+            selectedIndex > 0 ? lessons[selectedIndex - 1].Id : null,
+            selectedIndex >= 0 && selectedIndex + 1 < lessons.Count ? lessons[selectedIndex + 1].Id : null,
+            lessons,
+            resources,
+            quizzes));
     }
 
     [Authorize(Roles = "Student")]
@@ -103,9 +129,17 @@ public class DashboardController(ApplicationDbContext db) : Controller
     }
 
     [Authorize(Roles = "Student")]
-    [HttpGet("Certificate/{courseId:guid}")]
-    public async Task<IActionResult> Certificate(Guid courseId, CancellationToken ct)
+    [HttpPost("Certificates/{courseId:guid}/issue")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> IssueCertificate(Guid courseId, CancellationToken ct)
     {
+        var existingCertificate = await db.CourseCertificates.AsNoTracking()
+            .Where(item => item.UserId == UserId && item.CourseId == courseId)
+            .Select(item => new { item.VerificationId })
+            .FirstOrDefaultAsync(ct);
+        if (existingCertificate is not null)
+            return RedirectToAction(nameof(Certificate), new { verificationId = existingCertificate.VerificationId });
+
         var course = await db.Courses.AsNoTracking()
             .Where(item => item.Id == courseId)
             .Select(item => new { item.Id, item.Title })
@@ -118,30 +152,123 @@ public class DashboardController(ApplicationDbContext db) : Controller
             .Where(lesson => lesson.CourseId == courseId)
             .Select(lesson => lesson.Id)
             .ToArrayAsync(ct);
-        if (lessonIds.Length == 0) return Forbid();
+        if (lessonIds.Length == 0) return Redirect("/Dashboard#certificates");
 
-        var completedLessonIds = await db.LearningActivities.AsNoTracking()
+        var completedRows = await db.LearningActivities.AsNoTracking()
             .Where(activity => activity.UserId == UserId && activity.IsCompleted &&
                 activity.LessonId.HasValue && lessonIds.Contains(activity.LessonId.Value))
-            .Select(activity => activity.LessonId!.Value)
-            .Distinct()
+            .Select(activity => new { LessonId = activity.LessonId!.Value, activity.OccurredAtUtc })
             .ToListAsync(ct);
 
-        if (completedLessonIds.Count != lessonIds.Length) return Forbid();
+        if (completedRows.Select(item => item.LessonId).Distinct().Count() != lessonIds.Length)
+            return Redirect("/Dashboard#certificates");
 
-        var completedAtUtc = await db.LearningActivities.AsNoTracking()
-            .Where(activity => activity.UserId == UserId && activity.IsCompleted &&
-                activity.LessonId.HasValue && lessonIds.Contains(activity.LessonId.Value))
-            .MaxAsync(activity => activity.OccurredAtUtc, ct);
-        var fullName = await db.Users.AsNoTracking()
+        var studentName = await db.Users.AsNoTracking()
             .Where(user => user.Id == UserId)
             .Select(user => user.FullName)
             .SingleAsync(ct);
+        var certificate = new CourseCertificate
+        {
+            VerificationId = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)),
+            UserId = UserId,
+            CourseId = course.Id,
+            StudentName = studentName,
+            CourseTitle = course.Title,
+            CompletedAtUtc = completedRows.Max(item => item.OccurredAtUtc)
+        };
+        db.CourseCertificates.Add(certificate);
 
-        ViewData["DashboardName"] = fullName;
-        await SetDashboardThemeAsync(ct);
-        return View("Certificate", new CourseCertificateViewModel(fullName, course.Title, completedAtUtc));
+        try
+        {
+            await db.SaveChangesAsync(ct);
+            await notifications.NotifyUsersAsync([UserId], "certificate", "Certificate available", $"Your certificate for {course.Title} is ready to view.", $"/Dashboard/Certificate/{certificate.VerificationId}", "certificate", certificate.Id.ToString(), ct);
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException)
+        {
+            var concurrentlyIssuedCertificate = await db.CourseCertificates.AsNoTracking()
+                .Where(item => item.UserId == UserId && item.CourseId == courseId)
+                .Select(item => new { item.VerificationId })
+                .FirstOrDefaultAsync(ct);
+            if (concurrentlyIssuedCertificate is null) throw;
+            return RedirectToAction(nameof(Certificate), new { verificationId = concurrentlyIssuedCertificate.VerificationId });
+        }
+
+        return RedirectToAction(nameof(Certificate), new { verificationId = certificate.VerificationId });
     }
+
+    [Authorize(Roles = "Student")]
+    [HttpGet("Certificate/{verificationId}")]
+    public async Task<IActionResult> Certificate(string verificationId, CancellationToken ct)
+    {
+        var normalizedId = NormalizeCertificateId(verificationId);
+        if (normalizedId is null) return NotFound();
+
+        var certificate = await db.CourseCertificates.AsNoTracking()
+            .Where(item => item.UserId == UserId && item.VerificationId == normalizedId)
+            .Select(item => new CourseCertificateViewModel(
+                item.StudentName,
+                item.CourseTitle,
+                item.CompletedAtUtc,
+                item.VerificationId))
+            .FirstOrDefaultAsync(ct);
+        if (certificate is null) return NotFound();
+
+        ViewData["DashboardName"] = certificate.StudentName;
+        await SetDashboardThemeAsync(ct);
+        return View("Certificate", certificate);
+    }
+
+    [Authorize(Roles = "Student")]
+    [HttpGet("Certificate/{verificationId}/download")]
+    public async Task<IActionResult> DownloadCertificate(string verificationId, CancellationToken ct)
+    {
+        var normalizedId = NormalizeCertificateId(verificationId);
+        if (normalizedId is null) return NotFound();
+
+        var certificate = await db.CourseCertificates.AsNoTracking()
+            .Where(item => item.UserId == UserId && item.VerificationId == normalizedId)
+            .Select(item => new CourseCertificateViewModel(
+                item.StudentName,
+                item.CourseTitle,
+                item.CompletedAtUtc,
+                item.VerificationId))
+            .FirstOrDefaultAsync(ct);
+        if (certificate is null) return NotFound();
+
+        var pdf = CourseCertificatePdfGenerator.Generate(certificate);
+        return File(pdf, "application/pdf", $"Sadaachar-Certificate-{certificate.VerificationId}.pdf");
+    }
+
+    [AllowAnonymous]
+    [HttpGet("/Certificates/Verify/{verificationId}")]
+    public async Task<IActionResult> VerifyCertificate(string verificationId, CancellationToken ct)
+    {
+        var normalizedId = NormalizeCertificateId(verificationId);
+        var certificate = normalizedId is null
+            ? null
+            : await db.CourseCertificates.AsNoTracking()
+                .Where(item => item.VerificationId == normalizedId)
+                .Select(item => new CertificateVerificationViewModel(
+                    true,
+                    item.VerificationId,
+                    item.StudentName,
+                    item.CourseTitle,
+                    item.CompletedAtUtc))
+                .FirstOrDefaultAsync(ct);
+
+        return View("CertificateVerification", certificate ?? new CertificateVerificationViewModel(
+            false,
+            normalizedId ?? string.Empty,
+            null,
+            null,
+            null));
+    }
+
+    private static string? NormalizeCertificateId(string? value) =>
+        value is { Length: 32 } && value.All(char.IsAsciiHexDigit)
+            ? value.ToUpperInvariant()
+            : null;
 
     private async Task SetDashboardThemeAsync(CancellationToken ct)
     {
@@ -192,13 +319,21 @@ public class DashboardController(ApplicationDbContext db) : Controller
         var fullName = await GetFullNameAsync(userId, ct);
         var coursesByStudent = await GetCourseProgressAsync([userId], ct);
         var courses = coursesByStudent.GetValueOrDefault(userId) ?? [];
+        var earnedCertificates = await db.CourseCertificates.AsNoTracking()
+            .Where(certificate => certificate.UserId == userId)
+            .OrderByDescending(certificate => certificate.CompletedAtUtc)
+            .Select(certificate => new CourseCertificateSummaryViewModel(
+                certificate.CourseId,
+                certificate.CourseTitle,
+                certificate.CompletedAtUtc,
+                certificate.VerificationId))
+            .ToListAsync(ct);
         var courseIds = courses.Select(course => course.Id).Distinct().ToArray();
         var activities = await GetRecentActivitiesAsync([userId], new Dictionary<string, string> { [userId] = fullName }, ct);
         var announcements = await GetStudentAnnouncementsAsync(userId, ct);
         var resourceCount = await db.LearningResources.CountAsync(resource => resource.IsPublished, ct);
         var openTickets = await db.GrievanceTickets.CountAsync(ticket =>
-            ticket.StudentId == userId &&
-            (ticket.Status == TicketStatus.Open || ticket.Status == TicketStatus.InProgress || ticket.Status == TicketStatus.Escalated), ct);
+            ticket.StudentId == userId && ticket.Status != TicketStatus.Resolved && ticket.Status != TicketStatus.Rejected, ct);
         var nowUtc = DateTime.UtcNow;
         var totalSeconds = await db.LearningActivities.AsNoTracking().Where(activity => activity.UserId == userId)
             .SumAsync(activity => (long)activity.ProgressSeconds, ct);
@@ -387,6 +522,7 @@ public class DashboardController(ApplicationDbContext db) : Controller
         {
             FullName = fullName,
             Courses = courses,
+            EarnedCertificates = earnedCertificates,
             PendingAssignmentCount = pendingAssignmentCount,
             PendingAssignments = pendingAssignments,
             UpcomingAssessmentCount = upcomingAssessmentCount,
@@ -465,8 +601,8 @@ public class DashboardController(ApplicationDbContext db) : Controller
             .Select(item => new { item.Title, item.Type, item.StartsAtUtc, item.UserId, item.AccessNotes })
             .ToListAsync(ct);
         var supportTasks = await db.GrievanceTickets.AsNoTracking()
-            .Where(ticket => studentIds.Contains(ticket.StudentId) &&
-                (ticket.Status == TicketStatus.Open || ticket.Status == TicketStatus.InProgress || ticket.Status == TicketStatus.Escalated))
+            .Where(ticket => studentIds.Contains(ticket.StudentId)
+                && ticket.Status != TicketStatus.Resolved && ticket.Status != TicketStatus.Rejected)
             .OrderBy(ticket => ticket.CreatedAt)
             .Take(10)
             .Select(ticket => new
@@ -481,6 +617,7 @@ public class DashboardController(ApplicationDbContext db) : Controller
         var reports = await GetAssessmentReportsAsync(studentIds, names, ct);
         var recentActivities = await GetRecentActivitiesAsync(studentIds, names, ct);
         var notifications = await GetStudentAnnouncementsAsync(volunteerId, ct);
+        var courseEngagement = await GetCourseEngagementAsync(studentIds, names, ct);
 
         return new VolunteerDashboardViewModel
         {
@@ -501,7 +638,63 @@ public class DashboardController(ApplicationDbContext db) : Controller
             Reports = reports,
             RecentActivities = recentActivities,
             Notifications = notifications
+            ,CourseEngagement = courseEngagement
         };
+    }
+
+    [Authorize(Roles = "Teacher")]
+    [HttpGet("AssignedStudents")]
+    public IActionResult AssignedStudents() => Redirect("/Dashboard#students");
+
+    private async Task<AdminDashboardViewModel> BuildAdminDashboardAsync(CancellationToken ct)
+    {
+        var recentUsers = await db.Users.AsNoTracking().OrderByDescending(u => u.CreatedAtUtc).Take(8)
+            .Select(u => new AdminUserSummaryViewModel(u.FullName, u.Email ?? "", u.Role.ToString(), u.CreatedAtUtc, u.IsActive)).ToListAsync(ct);
+        var studentIds = await db.Users.AsNoTracking().Where(u => u.IsActive && u.Role == UserRole.Student).Select(u => u.Id).ToArrayAsync(ct);
+        var studentNames = await db.Users.AsNoTracking().Where(u => studentIds.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.FullName, ct);
+        var studentCourseDetails = await GetCourseEngagementAsync(studentIds, studentNames, ct);
+        var teacherDetails = await db.Users.AsNoTracking().Where(u => u.Role == UserRole.Teacher || u.Role == UserRole.Volunteer)
+            .Select(u => new AdminTeacherSummaryViewModel(u.FullName, u.Email ?? "", db.VolunteerStudentAssignments.Count(a => a.VolunteerUserId == u.Id), u.IsActive)).ToListAsync(ct);
+        return new AdminDashboardViewModel
+        {
+            TotalStudents = await db.Users.CountAsync(u => u.Role == UserRole.Student, ct),
+            TotalParents = await db.Users.CountAsync(u => u.Role == UserRole.Parent, ct),
+            TotalTeachers = await db.Users.CountAsync(u => u.Role == UserRole.Teacher || u.Role == UserRole.Volunteer, ct),
+            TotalCourses = await db.Courses.CountAsync(ct),
+            ActiveEnrollments = await db.Enrollments.CountAsync(ct),
+            PendingGrievances = await db.GrievanceTickets.CountAsync(t => t.Status != TicketStatus.Resolved && t.Status != TicketStatus.Rejected, ct),
+            ResolvedGrievances = await db.GrievanceTickets.CountAsync(t => t.Status == TicketStatus.Resolved, ct),
+            RecentUsers = recentUsers,
+            ResourceCount = await db.LearningResources.CountAsync(ct),
+            AssignmentCount = await db.VolunteerStudentAssignments.CountAsync(ct)
+            ,StudentCourseDetails = studentCourseDetails
+            ,TeacherDetails = teacherDetails
+        };
+    }
+
+    private async Task<List<CourseEngagementViewModel>> GetCourseEngagementAsync(
+        string[] studentIds, IReadOnlyDictionary<string, string> names, CancellationToken ct)
+    {
+        if (studentIds.Length == 0) return [];
+        var rows = await db.Enrollments.AsNoTracking()
+            .Where(e => studentIds.Contains(e.UserId))
+            .Join(db.Courses.AsNoTracking(), e => e.CourseId, c => c.Id,
+                (e, c) => new { e.UserId, CourseTitle = c.Title, CourseId = c.Id })
+            .ToListAsync(ct);
+        var result = new List<CourseEngagementViewModel>();
+        foreach (var row in rows)
+        {
+            var activities = await db.LearningActivities.AsNoTracking()
+                .Where(a => a.UserId == row.UserId && a.CourseId == row.CourseId)
+                .Select(a => new { a.OccurredAtUtc, a.IsCompleted, a.LessonId })
+                .ToListAsync(ct);
+            var lessonCount = await db.Lessons.CountAsync(l => l.CourseId == row.CourseId, ct);
+            var completed = activities.Where(a => a.IsCompleted && a.LessonId.HasValue).Select(a => a.LessonId).Distinct().Count();
+            result.Add(new CourseEngagementViewModel(names.GetValueOrDefault(row.UserId, "Student"), row.CourseTitle,
+                activities.Count, lessonCount == 0 ? 0 : (int)Math.Round(100d * completed / lessonCount),
+                activities.Count == 0 ? null : activities.Max(a => a.OccurredAtUtc), lessonCount > 0 && completed == lessonCount));
+        }
+        return result.OrderByDescending(item => item.LastViewedAtUtc).ToList();
     }
 
     private async Task<string> GetFullNameAsync(string userId, CancellationToken ct) =>

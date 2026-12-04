@@ -1,0 +1,31 @@
+@model Sadachar.Web.ViewModels.AdminDashboardViewModel
+@{
+    Layout = "/Views/Shared/_DashboardLayout.cshtml";
+    ViewData["Title"] = "Admin dashboard";
+    ViewData["DashboardRole"] = "Admin";
+    ViewData["DashboardName"] = User.Identity?.Name ?? "Administrator";
+}
+<section class="dashboard-welcome" aria-labelledby="admin-heading">
+    <div><span class="dashboard-eyebrow">PLATFORM OPERATIONS</span><h2 id="admin-heading">Admin dashboard</h2><p>Monitor users, learning delivery, resources, and support outcomes from the live database.</p></div>
+</section>
+<section class="dashboard-metrics" aria-label="Platform statistics">
+    <article class="dashboard-metric"><div><strong>@Model.TotalStudents</strong><span>Total students</span></div></article>
+    <article class="dashboard-metric"><div><strong>@Model.TotalParents</strong><span>Total parents</span></div></article>
+    <article class="dashboard-metric"><div><strong>@Model.TotalTeachers</strong><span>Total teachers</span></div></article>
+    <article class="dashboard-metric"><div><strong>@Model.TotalCourses</strong><span>Total courses</span></div></article>
+    <article class="dashboard-metric"><div><strong>@Model.ActiveEnrollments</strong><span>Active enrollments</span></div></article>
+    <article class="dashboard-metric"><div><strong>@Model.PendingGrievances</strong><span>Pending grievances</span></div></article>
+    <article class="dashboard-metric"><div><strong>@Model.ResolvedGrievances</strong><span>Resolved grievances</span></div></article>
+</section>
+<div class="dashboard-two-column">
+    <section id="users" class="dashboard-card dashboard-section"><div class="dashboard-section-heading"><div><span class="dashboard-eyebrow">ACCOUNT ACTIVITY</span><h2>Recent user registrations</h2></div></div>
+        @if (Model.RecentUsers.Count == 0) { <p class="dashboard-muted">No users have registered yet.</p> } else { <ul class="dashboard-report-list">@foreach (var user in Model.RecentUsers) { <li><div><strong>@user.FullName</strong><small>@user.Email · @user.Role · @user.CreatedAtUtc.ToLocalTime().ToString("g")</small></div><span class="dashboard-status-pill">@(user.IsActive ? "Active" : "Inactive")</span></li>}</ul> }
+    </section>
+    <section id="reports" class="dashboard-card dashboard-section"><div class="dashboard-section-heading"><div><span class="dashboard-eyebrow">OPERATIONS</span><h2>Reports and analytics</h2></div></div><ul class="dashboard-report-list"><li><div><strong>Learning resources</strong><small>Published and available in the library</small></div><span class="dashboard-score">@Model.ResourceCount</span></li><li id="assignments"><div><strong>Teacher assignments</strong><small>Student-to-teacher assignment records</small></div><span class="dashboard-score">@Model.AssignmentCount</span></li><li id="courses"><div><strong>Course management</strong><small>Courses currently in the catalog</small></div><span class="dashboard-score">@Model.TotalCourses</span></li></ul></section>
+</div>
+<section id="student-details" class="dashboard-card dashboard-section"><div class="dashboard-section-heading"><div><span class="dashboard-eyebrow">ALL LEARNERS</span><h2>Student course activity</h2></div></div>
+    @if (Model.StudentCourseDetails.Count == 0) { <p class="dashboard-muted">No student course activity is available.</p> } else { <ul class="dashboard-report-list">@foreach (var item in Model.StudentCourseDetails) { <li><div><strong>@item.StudentName · @item.CourseTitle</strong><small>@item.ActivityCount activity record(s) · @(item.LastViewedAtUtc?.ToLocalTime().ToString("g") ?? "Not viewed yet")</small></div><span class="dashboard-score">@item.ProgressPercent%</span></li> }</ul> }
+</section>
+<section id="teacher-details" class="dashboard-card dashboard-section"><div class="dashboard-section-heading"><div><span class="dashboard-eyebrow">TEACHING TEAM</span><h2>Teacher details</h2></div></div>
+    <ul class="dashboard-report-list">@foreach (var teacher in Model.TeacherDetails) { <li><div><strong>@teacher.FullName</strong><small>@teacher.Email · @teacher.AssignedStudentCount assigned student(s)</small></div><span class="dashboard-status-pill">@(teacher.IsActive ? "Active" : "Inactive")</span></li>}</ul>
+</section>
