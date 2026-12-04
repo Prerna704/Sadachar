@@ -199,9 +199,19 @@ public class AccountController : Controller
             return View(model);
         }
 
-        var user = await _userManager.FindByEmailAsync(model.Email.Trim());
-        if (user is null || !user.IsActive)
+        var identifier = model.Email.Trim();
+        var user = await _userManager.FindByEmailAsync(identifier)
+            ?? await _userManager.FindByNameAsync(identifier);
+        if (user is null)
         {
+            _logger.LogWarning("Login failed: no account found for {Identifier}.", identifier);
+            ModelState.AddModelError(string.Empty, "Email or password is incorrect.");
+            return View(model);
+        }
+
+        if (!user.IsActive)
+        {
+            _logger.LogWarning("Login failed: account {UserId} is inactive.", user.Id);
             ModelState.AddModelError(string.Empty, "Email or password is incorrect.");
             return View(model);
         }
@@ -214,6 +224,7 @@ public class AccountController : Controller
 
         if (result.Succeeded)
         {
+            _logger.LogInformation("User {UserId} signed in successfully.", user.Id);
             if (!string.IsNullOrWhiteSpace(model.ReturnUrl) && Url.IsLocalUrl(model.ReturnUrl))
             {
                 return LocalRedirect(model.ReturnUrl);
@@ -224,10 +235,16 @@ public class AccountController : Controller
 
         if (result.IsLockedOut)
         {
+            _logger.LogWarning("Login failed: account {UserId} is locked out.", user.Id);
             ModelState.AddModelError(string.Empty, "Too many unsuccessful attempts. Please wait a few minutes before trying again.");
             return View(model);
         }
 
+        _logger.LogWarning(
+            "Login failed for {UserId}: invalid credentials (IsNotAllowed={IsNotAllowed}, RequiresTwoFactor={RequiresTwoFactor}).",
+            user.Id,
+            result.IsNotAllowed,
+            result.RequiresTwoFactor);
         ModelState.AddModelError(string.Empty, "Email or password is incorrect.");
         return View(model);
     }
@@ -306,17 +323,20 @@ public class AccountController : Controller
 
     [AllowAnonymous]
     [HttpPost]
-    public async Task<IActionResult> Register(StudentRegistrationViewModel model)
+    public async Task<IActionResult> Register(
+        StudentRegistrationViewModel model,
+        [FromServices] RoleManager<IdentityRole> roleManager)
     {
         if (!ModelState.IsValid)
         {
             return View(model);
         }
 
+        var email = model.Email.Trim();
         var user = new ApplicationUser
         {
-            UserName = model.Email.Trim(),
-            Email = model.Email.Trim(),
+            UserName = email,
+            Email = email,
             FullName = model.FullName.Trim(),
             Role = model.Role switch
             {
@@ -344,6 +364,28 @@ public class AccountController : Controller
             return View(model);
         }
 
+        var roleName = user.Role.ToString();
+        if (!await roleManager.RoleExistsAsync(roleName))
+        {
+            await roleManager.CreateAsync(new IdentityRole(roleName));
+        }
+        await _userManager.AddToRoleAsync(user, roleName);
+
+        if (!await _db.AccessibilityPreferences.AnyAsync(p => p.UserId == user.Id))
+        {
+            _db.AccessibilityPreferences.Add(new AccessibilityPreference
+            {
+                UserId = user.Id,
+                FontSize = 100,
+                FontFamily = "default",
+                Theme = "light",
+                LineSpacing = 1.6m,
+                ReadAloud = true
+            });
+            await _db.SaveChangesAsync();
+        }
+
+        _logger.LogInformation("Registered new user {UserId} ({Email}) with role {Role}.", user.Id, user.Email, roleName);
         await _signInManager.SignInAsync(user, isPersistent: true);
         return Redirect("/Dashboard");
     }

@@ -53,6 +53,11 @@ public sealed record StudentQuizScoreViewModel(
     int Score,
     DateTime AttemptedAtUtc);
 
+public sealed record TopicPerformanceViewModel(
+    string Topic,
+    double AverageScore,
+    int Attempts);
+
 public sealed record LearningRecommendationViewModel(
     string Title,
     string Description,
@@ -117,6 +122,8 @@ public sealed class StudentDashboardViewModel
     public IReadOnlyList<UpcomingAssessmentViewModel> UpcomingAssessments { get; init; } = [];
     public IReadOnlyList<WeeklyLearningDayViewModel> WeeklyActivity { get; init; } = [];
     public IReadOnlyList<StudentQuizScoreViewModel> RecentQuizScores { get; init; } = [];
+    public IReadOnlyList<TopicPerformanceViewModel> TopicPerformance { get; init; } = [];
+    public IReadOnlyDictionary<Guid, int> CourseStudyMinutes { get; init; } = new Dictionary<Guid, int>();
     public IReadOnlyList<LearningRecommendationViewModel> Recommendations { get; init; } = [];
     public IReadOnlyList<DashboardActivityViewModel> RecentActivities { get; init; } = [];
     public IReadOnlyList<AnnouncementViewModel> Announcements { get; init; } = [];

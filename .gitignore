@@ -11,3 +11,5 @@
 # Local configuration and logs
 appsettings.Local.json
 *.log
+.dev-keys/
+src/Sadachar.Web/wwwroot/uploads/

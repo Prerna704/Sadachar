@@ -48,15 +48,378 @@
     </article>
 </section>
 
-<section id="progress" class="dashboard-card dashboard-overall-progress" aria-labelledby="overall-progress-heading">
-    <div class="dashboard-section-heading">
-        <div><span class="dashboard-eyebrow">YOUR COURSEWORK</span><h2 id="overall-progress-heading">Overall learning progress</h2></div>
-        <strong class="dashboard-overall-percent">@Model.OverallProgress%</strong>
+@{
+    var totalLessonsCount = Model.Courses.Sum(course => course.LessonCount);
+    var totalCompletedLessonsCount = Model.Courses.Sum(course => course.CompletedLessons);
+    var notStartedCourseCount = Model.Courses.Count(course => course.CompletedLessons == 0);
+    var averageQuizScore = Model.RecentQuizScores.Count == 0
+        ? 0
+        : (int)Math.Round(Model.RecentQuizScores.Average(q => q.Score));
+    var progressJson = System.Text.Json.JsonSerializer.Serialize(new
+    {
+        overallProgress = Model.OverallProgress,
+        totalLessons = totalLessonsCount,
+        completedLessons = totalCompletedLessonsCount,
+        remainingLessons = Math.Max(0, totalLessonsCount - totalCompletedLessonsCount),
+        enrolledCourses = Model.EnrolledCourseCount,
+        completedCourses = Model.CompletedCourseCount,
+        inProgressCourses = Model.InProgressCourseCount,
+        notStartedCourses = notStartedCourseCount,
+        attendancePresent = Model.AttendancePresentCount,
+        attendanceTotal = Model.AttendanceTotalCount,
+        attendanceRate = Model.AttendanceRatePercent,
+        weekly = Model.WeeklyActivity.Select(d => new
+        {
+            day = d.DateUtc.ToString("ddd"),
+            fullDate = d.DateUtc.ToString("ddd, MMM d"),
+            minutes = d.ActivitySeconds <= 0 ? 0 : Math.Max(1, (int)Math.Round(d.ActivitySeconds / 60d)),
+            performance = d.PerformanceScore,
+            completedItems = d.CompletedItemsCount,
+            quizAvg = d.AverageQuizScore
+        }),
+        quizzes = Model.RecentQuizScores
+            .OrderBy(q => q.AttemptedAtUtc)
+            .Select(q => new
+            {
+                title = q.Title,
+                topic = q.Topic,
+                score = q.Score,
+                date = q.AttemptedAtUtc.ToLocalTime().ToString("MMM d")
+            })
+    });
+}
+<section id="progress" class="dashboard-card dashboard-overall-progress progress-hub" aria-labelledby="overall-progress-heading" data-student-progress-hub>
+    <script type="application/json" id="student-progress-data">@Html.Raw(progressJson)</script>
+    <div class="dashboard-section-heading progress-hub-header">
+        <div>
+            <span class="dashboard-eyebrow">MY PROGRESS ANALYTICS</span>
+            <h2 id="overall-progress-heading">Learning progress, charts &amp; breakdown</h2>
+            <p class="dashboard-muted progress-hub-subtitle">@totalCompletedLessonsCount of @totalLessonsCount enrolled-course lessons completed · @Model.AttendanceRatePercent% attendance · @(Model.RecentQuizScores.Count > 0 ? $"{averageQuizScore}% avg quiz score" : "No quizzes taken yet")</p>
+        </div>
+        <div class="progress-hub-summary-badges">
+            <strong class="dashboard-overall-percent">@Model.OverallProgress%</strong>
+            <div class="progress-hub-tabs" role="tablist" aria-label="My Progress views">
+                <button type="button" class="progress-tab-btn is-active" role="tab" aria-selected="true" data-progress-tab="all">All Analytics</button>
+                <button type="button" class="progress-tab-btn" role="tab" aria-selected="false" data-progress-tab="charts">Graphs &amp; Charts</button>
+                <button type="button" class="progress-tab-btn" role="tab" aria-selected="false" data-progress-tab="table">Progress Table</button>
+                <button type="button" class="progress-tab-btn" role="tab" aria-selected="false" data-progress-tab="quizzes">Quiz &amp; Topics</button>
+            </div>
+        </div>
     </div>
-    <div class="dashboard-progress" role="progressbar" aria-label="Overall lesson completion" aria-valuemin="0" aria-valuemax="100" aria-valuenow="@Model.OverallProgress">
+
+    <div class="dashboard-progress progress-hub-overall-bar" role="progressbar" aria-label="Overall lesson completion" aria-valuemin="0" aria-valuemax="100" aria-valuenow="@Model.OverallProgress">
         <span style="width: @Model.OverallProgress%"></span>
     </div>
-    <p class="dashboard-muted">@Model.Courses.Sum(course => course.CompletedLessons) of @Model.Courses.Sum(course => course.LessonCount) enrolled-course lessons completed</p>
+
+    <!-- 1. Interactive Graphs & Charts Grid -->
+    <div class="progress-charts-grid" data-progress-panel="charts">
+        <!-- Donut Chart Card -->
+        <article class="progress-viz-card" aria-labelledby="progress-donut-heading">
+            <div class="progress-viz-head">
+                <div>
+                    <h3 id="progress-donut-heading">Completion Breakdown</h3>
+                    <small class="dashboard-muted">Click or hover a slice</small>
+                </div>
+                <div class="progress-mini-pills" role="group" aria-label="Donut chart dataset">
+                    <button type="button" class="progress-mini-pill is-active" data-donut-mode="lessons" aria-pressed="true">Lessons</button>
+                    <button type="button" class="progress-mini-pill" data-donut-mode="courses" aria-pressed="false">Courses</button>
+                    <button type="button" class="progress-mini-pill" data-donut-mode="attendance" aria-pressed="false">Attendance</button>
+                </div>
+            </div>
+            <div class="progress-donut-body">
+                <div class="progress-donut-wrap">
+                    <svg class="progress-donut-svg" viewBox="0 0 160 160" role="img" aria-labelledby="donut-svg-title">
+                        <title id="donut-svg-title">Interactive progress breakdown donut chart</title>
+                        <circle class="progress-donut-track" cx="80" cy="80" r="58"></circle>
+                        <g data-donut-segments></g>
+                    </svg>
+                    <div class="progress-donut-center" aria-live="polite">
+                        <strong data-donut-center-value>@Model.OverallProgress%</strong>
+                        <span data-donut-center-label>Lessons Done</span>
+                    </div>
+                </div>
+                <ul class="progress-donut-legend" data-donut-legend aria-label="Breakdown legend"></ul>
+            </div>
+            <p class="progress-viz-caption" data-donut-detail aria-live="polite"></p>
+        </article>
+
+        <!-- Interactive SVG Line / Area Trend Graph Card -->
+        <article class="progress-viz-card" aria-labelledby="progress-trend-heading">
+            <div class="progress-viz-head">
+                <div>
+                    <h3 id="progress-trend-heading">7-Day Performance &amp; Trend Graph</h3>
+                    <small class="dashboard-muted">Select points for daily details</small>
+                </div>
+                <div class="progress-mini-pills" role="group" aria-label="Trend graph metric">
+                    <button type="button" class="progress-mini-pill is-active" data-trend-mode="performance" aria-pressed="true">Performance %</button>
+                    <button type="button" class="progress-mini-pill" data-trend-mode="minutes" aria-pressed="false">Study Min</button>
+                    <button type="button" class="progress-mini-pill" data-trend-mode="quizzes" aria-pressed="false">Quiz Trend</button>
+                </div>
+            </div>
+            <div class="progress-trend-wrap">
+                <svg class="progress-trend-svg" viewBox="0 0 420 185" role="img" aria-labelledby="trend-svg-title" data-trend-svg>
+                    <title id="trend-svg-title">Interactive learning trend line graph</title>
+                    <defs>
+                        <linearGradient id="progressTrendAreaGrad" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="0%" stop-color="#6b55c8" stop-opacity="0.32" />
+                            <stop offset="100%" stop-color="#6b55c8" stop-opacity="0.02" />
+                        </linearGradient>
+                    </defs>
+                    <g data-trend-grid></g>
+                    <polygon data-trend-area fill="url(#progressTrendAreaGrad)" points=""></polygon>
+                    <polyline data-trend-line fill="none" stroke="#6b55c8" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" points=""></polyline>
+                    <g data-trend-points></g>
+                    <g data-trend-xlabels></g>
+                </svg>
+            </div>
+            <p class="progress-viz-caption" data-trend-detail aria-live="polite">Hover, focus, or click any data point to inspect that day’s stats.</p>
+        </article>
+
+        <!-- Course Mastery Bar Chart Card -->
+        <article class="progress-viz-card progress-viz-card-wide" aria-labelledby="progress-course-bars-heading">
+            <div class="progress-viz-head">
+                <div>
+                    <h3 id="progress-course-bars-heading">Course Completion Bar Chart</h3>
+                    <small class="dashboard-muted">Click any course bar to filter the progress table</small>
+                </div>
+                <span class="dashboard-status-pill">@Model.Courses.Count enrolled</span>
+            </div>
+            @if (Model.Courses.Count == 0)
+            {
+                <p class="dashboard-muted">Enroll in a course to see your per-course bar chart here.</p>
+            }
+            else
+            {
+                <div class="progress-hbar-list" role="list">
+                    @foreach (var course in Model.Courses)
+                    {
+                        var studyMin = Model.CourseStudyMinutes.GetValueOrDefault(course.Id, 0);
+                        var barTier = course.ProgressPercent >= 100 ? "is-complete" : course.ProgressPercent > 0 ? "is-active" : "is-zero";
+                        <button type="button"
+                                class="progress-hbar-item"
+                                role="listitem"
+                                data-course-bar-filter="@course.Title"
+                                aria-label="@course.Title: @course.ProgressPercent% complete, @course.CompletedLessons of @course.LessonCount lessons, @studyMin minutes studied">
+                            <div class="progress-hbar-meta">
+                                <strong>@course.Title</strong>
+                                <span>@course.CompletedLessons/@course.LessonCount lessons · @studyMin min · <b>@course.ProgressPercent%</b></span>
+                            </div>
+                            <div class="progress-hbar-track" aria-hidden="true">
+                                <span class="@barTier" style="width: @course.ProgressPercent%"></span>
+                            </div>
+                        </button>
+                    }
+                </div>
+            }
+        </article>
+    </div>
+
+    <!-- 2. Interactive Course & Lesson Progress Table -->
+    <div class="progress-table-panel" data-progress-panel="table">
+        <div class="progress-table-toolbar">
+            <div>
+                <h3>Course &amp; Lesson Progress Table</h3>
+                <small class="dashboard-muted" data-progress-table-count>Showing @Model.Courses.Count of @Model.Courses.Count courses</small>
+            </div>
+            <div class="progress-table-filters">
+                <label class="dashboard-visually-hidden" for="progress-table-search">Filter courses or lessons</label>
+                <input id="progress-table-search" type="search" class="progress-filter-input" placeholder="Search course, subject, or lesson…" autocomplete="off" />
+                <label class="dashboard-visually-hidden" for="progress-table-status">Filter by completion status</label>
+                <select id="progress-table-status" class="progress-filter-select">
+                    <option value="all">All statuses</option>
+                    <option value="Completed">Completed</option>
+                    <option value="In progress">In progress</option>
+                    <option value="Not started">Not started</option>
+                </select>
+                <button type="button" class="dashboard-small-button" id="progress-table-reset" hidden>Clear filter</button>
+            </div>
+        </div>
+
+        @if (Model.Courses.Count == 0)
+        {
+            <div class="dashboard-empty-state">
+                <h3>No enrolled courses yet</h3>
+                <p>Explore the catalog to enroll in a course and track your progress table here.</p>
+                <a class="dashboard-secondary-button" href="/#screen-resources">Browse courses</a>
+            </div>
+        }
+        else
+        {
+            <div class="progress-table-wrap">
+                <table class="progress-data-table" id="student-progress-table">
+                    <thead>
+                        <tr>
+                            <th><button type="button" class="progress-sort-btn" data-sort-col="title" aria-sort="none">Course <span aria-hidden="true">↕</span></button></th>
+                            <th><button type="button" class="progress-sort-btn" data-sort-col="subject" aria-sort="none">Subject <span aria-hidden="true">↕</span></button></th>
+                            <th><button type="button" class="progress-sort-btn" data-sort-col="lessons" aria-sort="none">Lessons <span aria-hidden="true">↕</span></button></th>
+                            <th><button type="button" class="progress-sort-btn" data-sort-col="minutes" aria-sort="none">Study Time <span aria-hidden="true">↕</span></button></th>
+                            <th><button type="button" class="progress-sort-btn" data-sort-col="percent" aria-sort="descending">Progress <span aria-hidden="true">↓</span></button></th>
+                            <th>Status</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody data-progress-tbody>
+                        @foreach (var course in Model.Courses.OrderByDescending(c => c.ProgressPercent))
+                        {
+                            var isCompleted = course.LessonCount > 0 && course.CompletedLessons == course.LessonCount;
+                            var status = course.LessonCount == 0 ? "Not started" : isCompleted ? "Completed" : course.CompletedLessons > 0 ? "In progress" : "Not started";
+                            var studyMin = Model.CourseStudyMinutes.GetValueOrDefault(course.Id, 0);
+                            var nextCourseLesson = course.Lessons.FirstOrDefault(l => !l.IsCompleted) ?? course.Lessons.FirstOrDefault();
+                            var lessonTitlesBlob = string.Join(" ", course.Lessons.Select(l => l.Title)).ToLowerInvariant();
+                            <tr class="progress-course-row"
+                                data-course-row
+                                data-course-id="@course.Id"
+                                data-title="@course.Title.ToLowerInvariant()"
+                                data-subject="@course.Subject.ToLowerInvariant()"
+                                data-search="@($"{course.Title} {course.Subject} {lessonTitlesBlob}".ToLowerInvariant())"
+                                data-lessons="@course.CompletedLessons"
+                                data-minutes="@studyMin"
+                                data-percent="@course.ProgressPercent"
+                                data-status="@status">
+                                <td>
+                                    <strong>@course.Title</strong>
+                                    @if (nextCourseLesson is not null)
+                                    {
+                                        <small class="progress-row-sub">Next: @nextCourseLesson.Title</small>
+                                    }
+                                </td>
+                                <td><span class="dashboard-course-subject">@course.Subject</span></td>
+                                <td>@course.CompletedLessons / @course.LessonCount</td>
+                                <td>@studyMin min</td>
+                                <td>
+                                    <div class="progress-table-bar-cell">
+                                        <div class="dashboard-progress" aria-hidden="true"><span style="width: @course.ProgressPercent%"></span></div>
+                                        <strong>@course.ProgressPercent%</strong>
+                                    </div>
+                                </td>
+                                <td><span class="dashboard-status-pill @(isCompleted ? "dashboard-status-complete" : string.Empty)">@status</span></td>
+                                <td>
+                                    <div class="progress-row-actions">
+                                        @if (nextCourseLesson is not null)
+                                        {
+                                            <a class="dashboard-small-button progress-open-link" href="/Dashboard/Lesson/@nextCourseLesson.Id">@(isCompleted ? "Review" : course.CompletedLessons > 0 ? "Resume" : "Start")</a>
+                                        }
+                                        @if (course.Lessons.Count > 0)
+                                        {
+                                            <button type="button" class="progress-expand-btn" data-expand-lessons="@course.Id" aria-expanded="false">Lessons (@course.Lessons.Count)</button>
+                                        }
+                                    </div>
+                                </td>
+                            </tr>
+                            @if (course.Lessons.Count > 0)
+                            {
+                                <tr class="progress-lesson-drawer" data-lesson-drawer="@course.Id" hidden>
+                                    <td colspan="7">
+                                        <div class="progress-lesson-drawer-inner">
+                                            <div class="progress-lesson-drawer-head">
+                                                <strong>@course.Title — Lesson Checklist</strong>
+                                                <span>@course.CompletedLessons of @course.LessonCount completed</span>
+                                            </div>
+                                            <ul class="progress-lesson-checklist">
+                                                @foreach (var lesson in course.Lessons.OrderBy(l => l.Order))
+                                                {
+                                                    <li>
+                                                        <span class="progress-lesson-badge @(lesson.IsCompleted ? "is-done" : "is-pending")">@(lesson.IsCompleted ? "Done" : "Pending")</span>
+                                                        <span class="progress-lesson-name">@lesson.Order. @lesson.Title</span>
+                                                        <small>@lesson.DurationMinutes min</small>
+                                                        <a href="/Dashboard/Lesson/@lesson.Id">Open →</a>
+                                                    </li>
+                                                }
+                                            </ul>
+                                        </div>
+                                    </td>
+                                </tr>
+                            }
+                        }
+                        <tr data-progress-empty-row hidden>
+                            <td colspan="7" class="progress-table-empty">No courses match your current search or status filter.</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+
+    <!-- 3. Interactive Quiz & Topic Analytics Panel -->
+    <div class="progress-quiz-panel" data-progress-panel="quizzes">
+        <div class="progress-quiz-grid">
+            <article class="progress-viz-card" aria-labelledby="topic-mastery-heading">
+                <div class="progress-viz-head">
+                    <div>
+                        <h3 id="topic-mastery-heading">Topic Mastery Chart</h3>
+                        <small class="dashboard-muted">Average quiz score by topic</small>
+                    </div>
+                    <span class="dashboard-status-pill">@Model.TopicPerformance.Count topic(s)</span>
+                </div>
+                @if (Model.TopicPerformance.Count == 0)
+                {
+                    <p class="dashboard-muted">Complete a quiz to view topic-level mastery charts.</p>
+                }
+                else
+                {
+                    <div class="progress-hbar-list">
+                        @foreach (var topic in Model.TopicPerformance.OrderByDescending(t => t.AverageScore))
+                        {
+                            var tier = topic.AverageScore >= 75 ? "is-complete" : topic.AverageScore >= 50 ? "is-active" : "is-low";
+                            <div class="progress-hbar-item is-static">
+                                <div class="progress-hbar-meta">
+                                    <strong>@topic.Topic</strong>
+                                    <span>@topic.Attempts attempt(s) · <b>@topic.AverageScore.ToString("0.#")%</b></span>
+                                </div>
+                                <div class="progress-hbar-track" aria-hidden="true">
+                                    <span class="@tier" style="width: @Math.Clamp((int)Math.Round(topic.AverageScore), 0, 100)%"></span>
+                                </div>
+                            </div>
+                        }
+                    </div>
+                }
+            </article>
+
+            <article class="progress-viz-card" aria-labelledby="quiz-history-table-heading">
+                <div class="progress-viz-head">
+                    <div>
+                        <h3 id="quiz-history-table-heading">Quiz Attempts Table</h3>
+                        <small class="dashboard-muted">Recent recorded assessments</small>
+                    </div>
+                    <span class="dashboard-status-pill">@Model.RecentQuizScores.Count attempt(s)</span>
+                </div>
+                @if (Model.RecentQuizScores.Count == 0)
+                {
+                    <p class="dashboard-muted">Your completed quiz attempts and scores will appear here.</p>
+                }
+                else
+                {
+                    <div class="progress-table-wrap">
+                        <table class="progress-data-table progress-quiz-table">
+                            <thead>
+                                <tr>
+                                    <th>Quiz</th>
+                                    <th>Topic</th>
+                                    <th>Score</th>
+                                    <th>Tier</th>
+                                    <th>Date</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var quiz in Model.RecentQuizScores)
+                                {
+                                    var tierLabel = quiz.Score >= 75 ? "Strong" : quiz.Score >= 50 ? "Developing" : "Needs review";
+                                    var tierClass = quiz.Score >= 75 ? "dashboard-status-complete" : quiz.Score >= 50 ? string.Empty : "progress-tier-low";
+                                    <tr>
+                                        <td><strong>@quiz.Title</strong></td>
+                                        <td>@quiz.Topic</td>
+                                        <td><strong>@quiz.Score%</strong></td>
+                                        <td><span class="dashboard-status-pill @tierClass">@tierLabel</span></td>
+                                        <td><time datetime="@quiz.AttemptedAtUtc.ToString("O")">@quiz.AttemptedAtUtc.ToLocalTime().ToString("MMM d, yyyy")</time></td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </article>
+        </div>
+    </div>
 </section>
 
 <div class="dashboard-two-column dashboard-work-grid">

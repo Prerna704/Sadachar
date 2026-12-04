@@ -652,4 +652,402 @@ document.addEventListener('DOMContentLoaded', () => {
             });
         });
     }
+
+    const progressHub = document.querySelector('[data-student-progress-hub]');
+    const progressDataEl = document.getElementById('student-progress-data');
+    if (progressHub && progressDataEl) {
+        let pData = null;
+        try {
+            pData = JSON.parse(progressDataEl.textContent || '{}');
+        } catch (err) {
+            console.error('Could not parse student progress analytics payload.', err);
+        }
+
+        if (pData) {
+            const tabButtons = [...progressHub.querySelectorAll('[data-progress-tab]')];
+            const panels = [...progressHub.querySelectorAll('[data-progress-panel]')];
+            const setProgressTab = target => {
+                tabButtons.forEach(btn => {
+                    const active = btn.dataset.progressTab === target;
+                    btn.classList.toggle('is-active', active);
+                    btn.setAttribute('aria-selected', String(active));
+                });
+                panels.forEach(panel => {
+                    panel.hidden = target !== 'all' && panel.dataset.progressPanel !== target;
+                });
+            };
+            tabButtons.forEach(btn => btn.addEventListener('click', () => setProgressTab(btn.dataset.progressTab)));
+
+            // 1. Interactive SVG Donut Chart
+            const donutSegGroup = progressHub.querySelector('[data-donut-segments]');
+            const donutLegend = progressHub.querySelector('[data-donut-legend]');
+            const donutCenterVal = progressHub.querySelector('[data-donut-center-value]');
+            const donutCenterLbl = progressHub.querySelector('[data-donut-center-label]');
+            const donutDetail = progressHub.querySelector('[data-donut-detail]');
+            const donutModeBtns = [...progressHub.querySelectorAll('[data-donut-mode]')];
+
+            const donutDatasets = {
+                lessons: {
+                    centerValue: `${pData.overallProgress || 0}%`,
+                    centerLabel: 'Lessons Done',
+                    slices: [
+                        { label: 'Completed lessons', value: pData.completedLessons || 0, color: '#16a34a' },
+                        { label: 'Remaining lessons', value: pData.remainingLessons || 0, color: '#7c67d6' }
+                    ]
+                },
+                courses: {
+                    centerValue: `${pData.enrolledCourses || 0}`,
+                    centerLabel: 'Enrolled Courses',
+                    slices: [
+                        { label: 'Completed', value: pData.completedCourses || 0, color: '#16a34a' },
+                        { label: 'In progress', value: pData.inProgressCourses || 0, color: '#6b55c8' },
+                        { label: 'Not started', value: pData.notStartedCourses || 0, color: '#cbd5e1' }
+                    ]
+                },
+                attendance: {
+                    centerValue: `${pData.attendanceRate ?? 100}%`,
+                    centerLabel: 'Attendance Rate',
+                    slices: [
+                        { label: 'Present / Late', value: pData.attendancePresent || 0, color: '#0ea5e9' },
+                        { label: 'Absent / Other', value: Math.max(0, (pData.attendanceTotal || 0) - (pData.attendancePresent || 0)), color: '#f43f5e' }
+                    ]
+                }
+            };
+
+            const renderDonut = mode => {
+                if (!donutSegGroup || !donutLegend) return;
+                donutModeBtns.forEach(btn => {
+                    const active = btn.dataset.donutMode === mode;
+                    btn.classList.toggle('is-active', active);
+                    btn.setAttribute('aria-pressed', String(active));
+                });
+
+                const ds = donutDatasets[mode] || donutDatasets.lessons;
+                const total = ds.slices.reduce((sum, s) => sum + s.value, 0);
+                const radius = 58;
+                const circumference = 2 * Math.PI * radius;
+
+                if (donutCenterVal) donutCenterVal.textContent = ds.centerValue;
+                if (donutCenterLbl) donutCenterLbl.textContent = ds.centerLabel;
+                donutSegGroup.innerHTML = '';
+                donutLegend.innerHTML = '';
+
+                if (total <= 0) {
+                    if (donutDetail) donutDetail.textContent = 'No records yet for this metric. Start a lesson or attend a session to populate this chart.';
+                    ds.slices.forEach(slice => {
+                        const li = document.createElement('li');
+                        li.innerHTML = `<div class="progress-legend-item"><span class="progress-legend-label"><span class="progress-legend-swatch" style="background:${slice.color}"></span>${slice.label}</span><strong>0</strong></div>`;
+                        donutLegend.appendChild(li);
+                    });
+                    return;
+                }
+
+                let offset = 0;
+                const segEls = [];
+                const legBtns = [];
+                const highlightSlice = index => {
+                    segEls.forEach((el, idx) => {
+                        el.classList.toggle('is-highlighted', idx === index);
+                        el.classList.toggle('is-dimmed', index !== null && idx !== index);
+                    });
+                    legBtns.forEach((el, idx) => el.classList.toggle('is-active', idx === index));
+                    if (index === null) {
+                        if (donutCenterVal) donutCenterVal.textContent = ds.centerValue;
+                        if (donutCenterLbl) donutCenterLbl.textContent = ds.centerLabel;
+                        if (donutDetail) donutDetail.textContent = `Total ${ds.centerLabel.toLowerCase()}: ${total}. Hover or click any slice for exact counts.`;
+                    } else {
+                        const s = ds.slices[index];
+                        const pct = Math.round((s.value * 100) / total);
+                        if (donutCenterVal) donutCenterVal.textContent = `${pct}%`;
+                        if (donutCenterLbl) donutCenterLbl.textContent = s.label;
+                        if (donutDetail) donutDetail.textContent = `${s.label}: ${s.value} of ${total} (${pct}%).`;
+                    }
+                };
+
+                ds.slices.forEach((slice, index) => {
+                    const frac = slice.value / total;
+                    const len = frac * circumference;
+                    if (slice.value > 0) {
+                        const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+                        circle.setAttribute('class', 'progress-donut-seg');
+                        circle.setAttribute('cx', '80');
+                        circle.setAttribute('cy', '80');
+                        circle.setAttribute('r', String(radius));
+                        circle.setAttribute('stroke', slice.color);
+                        circle.setAttribute('stroke-dasharray', `${len} ${circumference}`);
+                        circle.setAttribute('stroke-dashoffset', String(-offset));
+                        circle.setAttribute('tabindex', '0');
+                        circle.setAttribute('role', 'button');
+                        circle.setAttribute('aria-label', `${slice.label}: ${slice.value} (${Math.round(frac * 100)}%)`);
+                        circle.addEventListener('mouseenter', () => highlightSlice(index));
+                        circle.addEventListener('focus', () => highlightSlice(index));
+                        circle.addEventListener('click', () => highlightSlice(index));
+                        donutSegGroup.appendChild(circle);
+                        segEls.push(circle);
+                    } else {
+                        segEls.push(document.createElementNS('http://www.w3.org/2000/svg', 'g'));
+                    }
+                    offset += len;
+
+                    const li = document.createElement('li');
+                    const btn = document.createElement('button');
+                    btn.type = 'button';
+                    btn.className = 'progress-legend-item';
+                    btn.innerHTML = `<span class="progress-legend-label"><span class="progress-legend-swatch" style="background:${slice.color}"></span>${slice.label}</span><strong>${slice.value} (${Math.round(frac * 100)}%)</strong>`;
+                    btn.addEventListener('mouseenter', () => highlightSlice(index));
+                    btn.addEventListener('focus', () => highlightSlice(index));
+                    btn.addEventListener('click', () => highlightSlice(index));
+                    li.appendChild(btn);
+                    donutLegend.appendChild(li);
+                    legBtns.push(btn);
+                });
+
+                highlightSlice(null);
+            };
+            donutModeBtns.forEach(btn => btn.addEventListener('click', () => renderDonut(btn.dataset.donutMode)));
+            renderDonut('lessons');
+
+            // 2. Interactive SVG Line & Area Trend Graph
+            const trendGrid = progressHub.querySelector('[data-trend-grid]');
+            const trendArea = progressHub.querySelector('[data-trend-area]');
+            const trendLine = progressHub.querySelector('[data-trend-line]');
+            const trendPoints = progressHub.querySelector('[data-trend-points]');
+            const trendXLabels = progressHub.querySelector('[data-trend-xlabels]');
+            const trendDetail = progressHub.querySelector('[data-trend-detail]');
+            const trendModeBtns = [...progressHub.querySelectorAll('[data-trend-mode]')];
+
+            const renderTrendGraph = mode => {
+                if (!trendGrid || !trendArea || !trendLine || !trendPoints || !trendXLabels) return;
+                trendModeBtns.forEach(btn => {
+                    const active = btn.dataset.trendMode === mode;
+                    btn.classList.toggle('is-active', active);
+                    btn.setAttribute('aria-pressed', String(active));
+                });
+
+                const padL = 34, padR = 18, padT = 18, padB = 30;
+                const width = 420, height = 185;
+                const plotW = width - padL - padR;
+                const plotH = height - padT - padB;
+                const baseY = padT + plotH;
+
+                let series = [];
+                let unit = '%';
+                if (mode === 'quizzes') {
+                    const quizzes = Array.isArray(pData.quizzes) ? pData.quizzes : [];
+                    series = quizzes.map(q => ({
+                        xLabel: q.date,
+                        val: q.score || 0,
+                        detail: `${q.title} (${q.topic}): ${q.score}% on ${q.date}`
+                    }));
+                } else {
+                    const weekly = Array.isArray(pData.weekly) ? pData.weekly : [];
+                    unit = mode === 'minutes' ? ' min' : '%';
+                    series = weekly.map(d => {
+                        const val = mode === 'minutes' ? (d.minutes || 0) : (d.performance || 0);
+                        const quizTxt = d.quizAvg != null ? ` · Quiz avg ${d.quizAvg}%` : '';
+                        return {
+                            xLabel: d.day,
+                            val,
+                            detail: `${d.fullDate}: ${d.performance}% performance · ${d.minutes} min studied · ${d.completedItems} item(s) completed${quizTxt}`
+                        };
+                    });
+                }
+
+                trendGrid.innerHTML = '';
+                trendPoints.innerHTML = '';
+                trendXLabels.innerHTML = '';
+
+                if (series.length === 0) {
+                    trendArea.setAttribute('points', '');
+                    trendLine.setAttribute('points', '');
+                    if (trendDetail) trendDetail.textContent = mode === 'quizzes'
+                        ? 'No quiz scores recorded yet. Complete a quiz to plot your score trend.'
+                        : 'No weekly activity recorded yet.';
+                    return;
+                }
+
+                const rawMax = Math.max(...series.map(s => s.val));
+                const maxVal = mode === 'minutes' ? Math.max(10, Math.ceil(rawMax / 10) * 10) : 100;
+
+                [0, 0.25, 0.5, 0.75, 1].forEach(ratio => {
+                    const y = baseY - ratio * plotH;
+                    const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+                    line.setAttribute('class', 'progress-trend-gridline');
+                    line.setAttribute('x1', String(padL));
+                    line.setAttribute('x2', String(width - padR));
+                    line.setAttribute('y1', String(y));
+                    line.setAttribute('y2', String(y));
+                    trendGrid.appendChild(line);
+
+                    const label = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+                    label.setAttribute('class', 'progress-trend-axis-label');
+                    label.setAttribute('x', '4');
+                    label.setAttribute('y', String(y + 3));
+                    label.textContent = `${Math.round(ratio * maxVal)}${mode === 'minutes' ? 'm' : '%'}`;
+                    trendGrid.appendChild(label);
+                });
+
+                const coords = series.map((item, idx) => {
+                    const x = series.length === 1
+                        ? padL + plotW / 2
+                        : padL + (idx * plotW) / (series.length - 1);
+                    const y = baseY - (Math.min(maxVal, Math.max(0, item.val)) / maxVal) * plotH;
+                    return { ...item, x, y };
+                });
+
+                const linePoints = coords.map(c => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(' ');
+                const areaPoints = `${coords[0].x.toFixed(1)},${baseY} ${linePoints} ${coords[coords.length - 1].x.toFixed(1)},${baseY}`;
+                trendLine.setAttribute('points', linePoints);
+                trendArea.setAttribute('points', areaPoints);
+
+                const dotEls = [];
+                const activatePoint = idx => {
+                    dotEls.forEach((d, i) => d.classList.toggle('is-active', i === idx));
+                    if (trendDetail && coords[idx]) trendDetail.textContent = coords[idx].detail;
+                };
+
+                coords.forEach((pt, idx) => {
+                    const xTxt = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+                    xTxt.setAttribute('class', 'progress-trend-axis-label');
+                    xTxt.setAttribute('x', String(pt.x));
+                    xTxt.setAttribute('y', String(height - 8));
+                    xTxt.setAttribute('text-anchor', 'middle');
+                    xTxt.textContent = pt.xLabel;
+                    trendXLabels.appendChild(xTxt);
+
+                    const hit = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+                    hit.setAttribute('class', 'progress-trend-hit');
+                    hit.setAttribute('cx', String(pt.x));
+                    hit.setAttribute('cy', String(pt.y));
+                    hit.setAttribute('r', '14');
+                    hit.addEventListener('mouseenter', () => activatePoint(idx));
+                    hit.addEventListener('click', () => activatePoint(idx));
+                    trendPoints.appendChild(hit);
+
+                    const dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+                    dot.setAttribute('class', 'progress-trend-dot');
+                    dot.setAttribute('cx', String(pt.x));
+                    dot.setAttribute('cy', String(pt.y));
+                    dot.setAttribute('r', '4.5');
+                    dot.setAttribute('tabindex', '0');
+                    dot.setAttribute('role', 'button');
+                    dot.setAttribute('aria-label', pt.detail);
+                    dot.addEventListener('mouseenter', () => activatePoint(idx));
+                    dot.addEventListener('focus', () => activatePoint(idx));
+                    dot.addEventListener('click', () => activatePoint(idx));
+                    trendPoints.appendChild(dot);
+                    dotEls.push(dot);
+                });
+
+                const peakIdx = coords.reduce((best, cur, i, arr) => cur.val > arr[best].val ? i : best, 0);
+                activatePoint(peakIdx);
+            };
+
+            trendModeBtns.forEach(btn => btn.addEventListener('click', () => renderTrendGraph(btn.dataset.trendMode)));
+            renderTrendGraph('performance');
+
+            // 3. Interactive Course Table (Search, Status Filter, Sort, Expandable Lessons, Bar-Click Filter)
+            const tbody = progressHub.querySelector('[data-progress-tbody]');
+            const searchInput = document.getElementById('progress-table-search');
+            const statusSelect = document.getElementById('progress-table-status');
+            const resetBtn = document.getElementById('progress-table-reset');
+            const countLabel = progressHub.querySelector('[data-progress-table-count]');
+            const emptyRow = progressHub.querySelector('[data-progress-empty-row]');
+            const courseRows = [...progressHub.querySelectorAll('[data-course-row]')];
+            const barButtons = [...progressHub.querySelectorAll('[data-course-bar-filter]')];
+
+            const applyTableFilters = () => {
+                const q = (searchInput?.value || '').trim().toLowerCase();
+                const status = statusSelect?.value || 'all';
+                let visible = 0;
+
+                courseRows.forEach(row => {
+                    const okQuery = !q || (row.dataset.search || '').includes(q);
+                    const okStatus = status === 'all' || row.dataset.status === status;
+                    const show = okQuery && okStatus;
+                    row.hidden = !show;
+                    if (show) visible++;
+
+                    const drawer = progressHub.querySelector(`[data-lesson-drawer="${row.dataset.courseId}"]`);
+                    const expandBtn = row.querySelector('[data-expand-lessons]');
+                    if (drawer && !show) {
+                        drawer.hidden = true;
+                        expandBtn?.setAttribute('aria-expanded', 'false');
+                    }
+                });
+
+                barButtons.forEach(btn => {
+                    const match = q && btn.dataset.courseBarFilter?.toLowerCase() === q;
+                    btn.classList.toggle('is-selected', Boolean(match));
+                });
+
+                if (countLabel) countLabel.textContent = `Showing ${visible} of ${courseRows.length} courses`;
+                if (emptyRow) emptyRow.hidden = visible > 0 || courseRows.length === 0;
+                if (resetBtn) resetBtn.hidden = !q && status === 'all';
+            };
+
+            searchInput?.addEventListener('input', applyTableFilters);
+            statusSelect?.addEventListener('change', applyTableFilters);
+            resetBtn?.addEventListener('click', () => {
+                if (searchInput) searchInput.value = '';
+                if (statusSelect) statusSelect.value = 'all';
+                applyTableFilters();
+            });
+
+            barButtons.forEach(btn => btn.addEventListener('click', () => {
+                const title = btn.dataset.courseBarFilter || '';
+                if (searchInput) {
+                    const isSame = searchInput.value.trim().toLowerCase() === title.toLowerCase();
+                    searchInput.value = isSame ? '' : title;
+                }
+                if (statusSelect) statusSelect.value = 'all';
+                applyTableFilters();
+                progressHub.querySelector('[data-progress-panel="table"]')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            }));
+
+            progressHub.querySelectorAll('[data-expand-lessons]').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const id = btn.dataset.expandLessons;
+                    const drawer = progressHub.querySelector(`[data-lesson-drawer="${id}"]`);
+                    if (!drawer) return;
+                    const open = drawer.hidden;
+                    drawer.hidden = !open;
+                    btn.setAttribute('aria-expanded', String(open));
+                });
+            });
+
+            const sortButtons = [...progressHub.querySelectorAll('[data-sort-col]')];
+            let sortState = { col: 'percent', dir: 'desc' };
+            sortButtons.forEach(btn => btn.addEventListener('click', () => {
+                if (!tbody) return;
+                const col = btn.dataset.sortCol;
+                const dir = sortState.col === col && sortState.dir === 'desc' ? 'asc' : 'desc';
+                sortState = { col, dir };
+
+                sortButtons.forEach(b => {
+                    const active = b.dataset.sortCol === col;
+                    b.setAttribute('aria-sort', active ? (dir === 'asc' ? 'ascending' : 'descending') : 'none');
+                    const arrow = b.querySelector('span');
+                    if (arrow) arrow.textContent = active ? (dir === 'asc' ? '↑' : '↓') : '↕';
+                });
+
+                const sorted = [...courseRows].sort((a, b) => {
+                    const valA = a.dataset[col] ?? '';
+                    const valB = b.dataset[col] ?? '';
+                    const numCols = col === 'lessons' || col === 'minutes' || col === 'percent';
+                    const cmp = numCols
+                        ? Number(valA) - Number(valB)
+                        : valA.localeCompare(valB);
+                    return dir === 'asc' ? cmp : -cmp;
+                });
+
+                sorted.forEach(row => {
+                    tbody.appendChild(row);
+                    const drawer = progressHub.querySelector(`[data-lesson-drawer="${row.dataset.courseId}"]`);
+                    if (drawer) tbody.appendChild(drawer);
+                });
+                if (emptyRow) tbody.appendChild(emptyRow);
+            }));
+        }
+    }
 });

@@ -571,6 +571,20 @@ public class DashboardController(ApplicationDbContext db, NotificationService no
         var studentAttTotal = studentAttendance.Count;
         var studentAttPresent = studentAttendance.Count(s => s is "Present" or "Late");
 
+        var courseStudySeconds = await db.LearningActivities.AsNoTracking()
+            .Where(a => a.UserId == userId && a.CourseId != null)
+            .GroupBy(a => a.CourseId!.Value)
+            .Select(g => new { CourseId = g.Key, Seconds = g.Sum(a => (long)a.ProgressSeconds) })
+            .ToDictionaryAsync(
+                x => x.CourseId,
+                x => x.Seconds <= 0 ? 0 : Math.Max(1, (int)Math.Round(x.Seconds / 60d)),
+                ct);
+
+        var topicPerfModels = topicPerformance
+            .Where(t => !string.IsNullOrWhiteSpace(t.Topic))
+            .Select(t => new TopicPerformanceViewModel(t.Topic, Math.Round(t.AverageScore, 1), t.Attempts))
+            .ToList();
+
         return new StudentDashboardViewModel
         {
             FullName = fullName,
@@ -582,6 +596,8 @@ public class DashboardController(ApplicationDbContext db, NotificationService no
             UpcomingAssessments = upcomingAssessments,
             WeeklyActivity = weeklyActivity,
             RecentQuizScores = recentQuizScores,
+            TopicPerformance = topicPerfModels,
+            CourseStudyMinutes = courseStudySeconds,
             Recommendations = recommendations,
             RecentActivities = activities,
             Announcements = announcements,

@@ -171,7 +171,13 @@ if (app.Environment.IsDevelopment())
     });
 }
 
-app.UseHttpsRedirection();
+var hasHttpsEndpoint =
+    !string.IsNullOrWhiteSpace(builder.Configuration["HTTPS_PORT"]) ||
+    (Environment.GetEnvironmentVariable("ASPNETCORE_URLS")?.Contains("https://", StringComparison.OrdinalIgnoreCase) ?? false);
+if (!app.Environment.IsDevelopment() || hasHttpsEndpoint)
+{
+    app.UseHttpsRedirection();
+}
 app.UseDefaultFiles();
 app.UseStaticFiles();
 
